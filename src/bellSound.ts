@@ -39,6 +39,32 @@ function ensureCtx(): AudioContext | null {
   }
 }
 
+/** A soft cat meow (pitch glides up then down). No-op when muted. */
+export function playMeow(volume = 0.5): void {
+  if (muted) return;
+  const audio = ensureCtx();
+  if (!audio) return;
+  const now = audio.currentTime;
+  const osc = audio.createOscillator();
+  osc.type = "sawtooth";
+  // "me-ow": rise then fall.
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(760, now + 0.12);
+  osc.frequency.exponentialRampToValueAtTime(430, now + 0.42);
+  // A gentle lowpass so it isn't harsh.
+  const lp = audio.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 1400;
+  const gain = audio.createGain();
+  const peak = 0.09 * Math.max(0, Math.min(1, volume));
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(peak, now + 0.05);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+  osc.connect(lp).connect(gain).connect(audio.destination);
+  osc.start(now);
+  osc.stop(now + 0.5);
+}
+
 /** Play one gentle bell. No-op when muted. */
 export function playBell(): void {
   if (muted) return;

@@ -105,9 +105,9 @@ const STRINGS: Dict = {
   "card.bell": { zh: "摇铃 · 送上祝福", en: "Ring the bell · bless", ja: "鈴を鳴らす · 祈る" },
   "card.blessed": { zh: "祝福送到了 🔔", en: "Blessing sent 🔔", ja: "祈りを届けました 🔔" },
   "card.already": {
-    zh: "今天已经为 ta 祝福过了 🙏",
-    en: "You already blessed it today 🙏",
-    ja: "今日はもう祈りました 🙏",
+    zh: "今天的心意它已经收到啦 🌸",
+    en: "It already has your warmth today 🌸",
+    ja: "今日のやさしさは届いています 🌸",
   },
   "card.bellFail": { zh: "送祝福失败", en: "Couldn't send blessing", ja: "送れませんでした" },
 
@@ -127,6 +127,74 @@ const STRINGS: Dict = {
     en: "Its plaque is always here.",
     ja: "名札はずっとここにあります。",
   },
+  // Placard (扁額).
+  "placard.gateN": { zh: "第 {n} 座", en: "Gate {n}", ja: "{n}番目の鳥居" },
+  "placard.progress": { zh: "{filled} / {cap}", en: "{filled} / {cap}", ja: "{filled} / {cap}" },
+  "placard.almost": {
+    zh: "还差 {n} 位，就落成了",
+    en: "{n} more to complete",
+    ja: "あと {n} 人で落成",
+  },
+  "placard.completedOn": {
+    zh: "落成于 {date}",
+    en: "Completed {date}",
+    ja: "{date} 落成",
+  },
+
+  // Completion ceremony / card.
+  "ceremony.toast": {
+    zh: "第 {n} 座鸟居落成了 🎉",
+    en: "Gate {n} is complete 🎉",
+    ja: "{n}番目の鳥居が落成しました 🎉",
+  },
+  "ceremony.saveCard": {
+    zh: "保存这座鸟居的卡片",
+    en: "Save this gate's card",
+    ja: "この鳥居のカードを保存",
+  },
+  "ceremony.returning": {
+    zh: "你所在的第 {n} 座鸟居落成了。",
+    en: "Your gate (no. {n}) is now complete.",
+    ja: "あなたの {n}番目の鳥居が落成しました。",
+  },
+  "ceremony.withOthers": {
+    zh: "与另外 49 位一起",
+    en: "together with 49 others",
+    ja: "ほか49人とともに",
+  },
+  "ceremony.gateN": {
+    zh: "第 {n} 座鸟居",
+    en: "Gate {n}",
+    ja: "{n}番目の鳥居",
+  },
+
+  // Shrine cat.
+  "hint.catAt": {
+    zh: "今天它好像在{place}。",
+    en: "Today it seems to be {place}.",
+    ja: "今日は{place}にいるみたい。",
+  },
+  "place.chozuya": { zh: "手水舍附近", en: "near the purification basin", ja: "手水舎のそば" },
+  "place.sakura": { zh: "樱花树下", en: "under a cherry tree", ja: "桜の木の下" },
+  "place.lantern": { zh: "石灯笼旁", en: "by a stone lantern", ja: "石灯籠のそば" },
+  "place.path": { zh: "参道的某处", en: "somewhere along the path", ja: "参道のどこか" },
+  "place.toriiFoot": { zh: "鸟居脚下", en: "at the foot of the gate", ja: "鳥居の足元" },
+  "place.entrance": { zh: "入口附近", en: "near the entrance", ja: "入口の近く" },
+  "cat.hintBtn": { zh: "找找猫", en: "Find the cat", ja: "猫を探す" },
+  "cat.hintCooldown": {
+    zh: "它刚刚还在这附近，等一会儿再找找。",
+    en: "It was just nearby — try again in a bit.",
+    ja: "さっきまで近くにいたよ。少し待ってね。",
+  },
+  "cat.pawsAria": { zh: "肉球印册", en: "Paw-print book", ja: "肉球スタンプ帳" },
+  "cat.pawsCount": {
+    zh: "你已经集到 {n} 枚肉球印 🐾",
+    en: "You've collected {n} paw prints 🐾",
+    ja: "肉球スタンプを {n} 個集めました 🐾",
+  },
+  "cat.foundClose": { zh: "揉揉它", en: "Give it a pat", ja: "なでる" },
+  "cat.newPaw": { zh: "+1 枚肉球印 🐾", en: "+1 paw print 🐾", ja: "+1 肉球スタンプ 🐾" },
+
   "welcome.greeting": {
     zh: "欢迎来到猫の神社 · 走到参道深处，给你的猫咪挂一块名牌吧。",
     en: "Welcome to 猫の神社 · walk down the path and hang a plaque for your cat.",

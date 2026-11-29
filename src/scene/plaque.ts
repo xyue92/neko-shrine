@@ -149,6 +149,51 @@ function makePlaqueTexture(data: PlaqueData): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * A blank wooden board for a slot whose plaque was removed or hidden — the
+ * position stays taken (slot never reused) but shows no name/cat.
+ */
+export function createBlankBoard(): THREE.Mesh {
+  const c = document.createElement("canvas");
+  const W = 230;
+  const H = 252;
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d")!;
+  const inset = 14;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 8);
+  ctx.lineTo(W - inset, 44);
+  ctx.lineTo(W - inset, H - inset);
+  ctx.lineTo(inset, H - inset);
+  ctx.lineTo(inset, 44);
+  ctx.closePath();
+  ctx.fillStyle = "#e9e2d7"; // neutral, slightly faded wood
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#d6ccbe";
+  ctx.stroke();
+  ctx.strokeStyle = "#b08968";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 2);
+  ctx.lineTo(W / 2, 16);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshLambertMaterial({
+    map: tex,
+    transparent: true,
+    alphaTest: 0.5,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(PLAQUE_W, PLAQUE_H), mat);
+  mesh.name = "blank-board";
+  mesh.rotation.z = (Math.random() - 0.5) * 0.1;
+  return mesh;
+}
+
 /** A faint glowing quad marking an empty slot (pulses when the player nears). */
 export function createEmptyMarker(): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(PLAQUE_W * 0.7, PLAQUE_H * 0.7);

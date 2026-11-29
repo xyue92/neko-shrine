@@ -23,6 +23,10 @@ const EVENT_NAMES = new Set([
   "omikuji_draw",
   "amulet_click",
   "share_card",
+  "ceremony_view",
+  "ceremony_share",
+  "cat_found",
+  "cat_hint_used",
 ]);
 
 const PET_STATUSES = new Set(["with_me", "passed"]);
@@ -357,6 +361,33 @@ export function createApp(db: DB) {
     }
     recordEvent("my_bells_view", String(req.body?.sessionId ?? ""));
     res.json({ bells: out });
+  });
+
+  // --- Which torii each of my plaques is on (public: status only) ---------
+  app.post("/api/my/torii-status", (req, res) => {
+    const items = Array.isArray(req.body?.plaques) ? req.body.plaques : req.body;
+    if (!Array.isArray(items)) return res.status(400).json({ error: "bad body" });
+    const stmt = db.prepare(
+      `select t.idx as idx, t.status as status, t.completed_at as completed_at
+         from plaque p join torii t on t.id = p.torii_id
+        where p.id = ?`
+    );
+    const out: {
+      id: string;
+      toriiIdx: number;
+      status: string;
+      completedAt: string | null;
+    }[] = [];
+    for (const item of items.slice(0, 50)) {
+      const id = String(item?.id ?? item?.plaque_id ?? "");
+      const row = stmt.get(id) as
+        | { idx: number; status: string; completed_at: string | null }
+        | undefined;
+      if (row) {
+        out.push({ id, toriiIdx: row.idx, status: row.status, completedAt: row.completed_at });
+      }
+    }
+    res.json({ toriis: out });
   });
 
   // --- Analytics events ----------------------------------------------------

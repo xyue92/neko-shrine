@@ -6,15 +6,35 @@ import { Lanterns } from "./scene/lanterns";
 import { Torii } from "./scene/torii";
 import { PetalGather } from "./scene/celebrate";
 import { Character } from "./entities/character";
+import { Cat } from "./entities/cat";
+import { todaysSpot } from "./catSpots";
+import { randomCatPhrase } from "./catPhrases";
+import { dayStr } from "./day";
 import { ClickMoveControls } from "./controls/clickMove";
 import { CHARACTER_COLORS } from "./palette";
 import { createSubmitModal } from "./ui/submitModal";
 import { createCoatPicker } from "./ui/coatPicker";
 import { createPlaqueCard } from "./ui/plaqueCard";
-import { fetchCurrentTorii, fetchPlaques, patchCoat, ringBell, fetchMyBells } from "./api";
+import { createCeremonyCard, completedTitle } from "./ui/ceremonyCard";
+import {
+  fetchCurrentTorii,
+  fetchPlaques,
+  patchCoat,
+  ringBell,
+  fetchMyBells,
+  fetchMyToriiStatus,
+  fetchTorii,
+  postEvent,
+} from "./api";
 import { makeFakePlaques } from "./fakeData";
-import { loadMyPlaques, sessionId } from "./storage";
-import { isMuted, toggleMute, playBell } from "./bellSound";
+import {
+  loadMyPlaques,
+  sessionId,
+  ceremonySeen,
+  markCeremonySeen,
+} from "./storage";
+import { isMuted, toggleMute, playBell, playMeow } from "./bellSound";
+import { awardPaw, loadPaws } from "./storage";
 import { settings } from "./settings";
 import { t, getLang, setLang, LANGS, applyStaticI18n, onLangChange } from "./i18n";
 import type { PlaqueData } from "./scene/plaque";
@@ -58,6 +78,10 @@ for (const [i, spot] of ([[-4, 4], [8, 5], [-2, -4]] as const).entries()) {
   npcs.push(npc);
 }
 
+// The shrine cat — same spot for everyone today (date-seeded).
+const cat = new Cat(todaysSpot());
+world.scene.add(cat.object);
+
 const marker = makeMarker();
 world.scene.add(marker);
 let markerAge = 0;
@@ -65,6 +89,7 @@ let markerAge = 0;
 const submitModal = createSubmitModal();
 const coatPicker = createCoatPicker();
 const plaqueCard = createPlaqueCard();
+const ceremonyCard = createCeremonyCard();
 const muteToggle = document.getElementById("mute-toggle") as HTMLButtonElement;
 
 function isOwnPlaque(id: string): boolean {
@@ -127,6 +152,58 @@ for (const { key, label } of LANGS) {
   langSelect.appendChild(opt);
 }
 langSelect.addEventListener("change", () => setLang(langSelect.value as typeof LANGS[number]["key"]));
+
+// --- Find-the-cat: found card, paw book, hint button ---------------------
+const foundModal = document.getElementById("found-modal") as HTMLDivElement;
+const foundPhrase = document.getElementById("found-phrase") as HTMLParagraphElement;
+const foundPaw = document.getElementById("found-paw") as HTMLParagraphElement;
+const pawCountEl = document.getElementById("paw-count") as HTMLSpanElement;
+const hintBtn = document.getElementById("hint-btn") as HTMLButtonElement;
+const pawBtn = document.getElementById("paw-btn") as HTMLButtonElement;
+
+const foundOpen = () => !foundModal.hidden;
+function refreshPawCount(): void {
+  pawCountEl.textContent = String(loadPaws().length);
+}
+refreshPawCount();
+
+function foundTheCat(): void {
+  if (foundOpen()) return;
+  const { awarded, count } = awardPaw(dayStr());
+  foundPhrase.textContent = randomCatPhrase();
+  foundPaw.textContent = awarded ? t("cat.newPaw") : "";
+  pawCountEl.textContent = String(count);
+  foundModal.hidden = false;
+  playMeow(0.85);
+  if (!settings.reducedMotion) {
+    petalGather.gather(cat.position.clone().add(new THREE.Vector3(0, 0.6, 0)));
+  }
+  if (awarded) void postEvent("cat_found", sessionId()); // first find of the day
+  setTimeout(() => (document.getElementById("found-close-btn") as HTMLButtonElement).focus(), 30);
+}
+
+document.getElementById("found-close-btn")!.addEventListener("click", () => (foundModal.hidden = true));
+foundModal.querySelector("[data-found-close]")?.addEventListener("click", () => (foundModal.hidden = true));
+foundModal.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") foundModal.hidden = true;
+});
+
+pawBtn.addEventListener("click", () => {
+  showHint(t("cat.pawsCount", { n: loadPaws().length }), 3000);
+});
+
+let hintCooldownUntil = 0;
+hintBtn.addEventListener("click", () => {
+  const now = Date.now();
+  if (now < hintCooldownUntil) {
+    showHint(t("cat.hintCooldown"), 3000);
+    return;
+  }
+  showHint(t("hint.catAt", { place: t(cat.place) }), 5000);
+  hintCooldownUntil = now + 120_000; // 2-minute cooldown
+  void postEvent("cat_hint_used", sessionId());
+});
+
 applyStaticI18n(); // translate all static DOM to the saved/initial language
 
 const controls = new ClickMoveControls(world, character, (point) => {
@@ -139,10 +216,17 @@ const controls = new ClickMoveControls(world, character, (point) => {
 // Tapping an empty slot opens the submit form; tapping a hung plaque zooms in.
 controls.setSlotPicker(
   () =>
-    submitModal.isOpen || plaqueCard.isOpen
+    submitModal.isOpen || plaqueCard.isOpen || ceremonyCard.isOpen || foundOpen()
       ? []
-      : [...torii.emptyMeshes(), ...torii.plaqueMeshes()],
+      : [...cat.pickMeshes(), ...torii.emptyMeshes(), ...torii.plaqueMeshes()],
   (mesh) => {
+    // The shrine cat → pet it if close, otherwise walk over.
+    if (cat.pickMeshes().includes(mesh)) {
+      if (cat.isNear(character.position, 1.5)) foundTheCat();
+      else character.walkTo(cat.position);
+      return;
+    }
+
     // Existing plaque → zoom in and open its detail card.
     const plaqueSlot = torii.plaqueSlotOfMesh(mesh);
     if (plaqueSlot !== undefined) {
@@ -169,8 +253,13 @@ controls.setSlotPicker(
       if (result.toriiIdx === torii.idx) {
         torii.addPlaque(data);
         const pos = torii.slotWorldPosition(result.slot);
-        controls.focus(pos, 2.2);
-        petalGather.gather(pos);
+        if (result.completed) {
+          runCompletionCeremony(result.toriiIdx, result.blessingText ?? "");
+        } else {
+          torii.setMeta({ filled: torii.occupiedCount() });
+          controls.focus(pos, 2.2);
+          petalGather.gather(pos);
+        }
       }
     });
   }
@@ -181,18 +270,21 @@ async function loadTorii(): Promise<void> {
   try {
     const current = await fetchCurrentTorii();
     const { plaques } = await fetchPlaques(current.torii.idx);
-    rebuildTorii(current.torii.idx, plaques);
+    rebuildTorii(current.torii.idx, plaques, current.occupiedSlots);
+    torii.setMeta({ filled: current.torii.filled, status: current.torii.status });
   } catch {
     // Backend not running → keep the scene usable with local sample data.
     console.warn("[neko] backend unavailable, using local sample plaques");
-    rebuildTorii(1, makeFakePlaques());
+    const fake = makeFakePlaques();
+    rebuildTorii(1, fake, fake.map((p) => p.slot));
+    torii.setMeta({ filled: fake.length, status: "open" });
   }
 }
 
-function rebuildTorii(idx: number, plaques: PlaqueData[]): void {
+function rebuildTorii(idx: number, plaques: PlaqueData[], occupiedSlots: number[]): void {
   world.scene.remove(torii.group);
   torii = new Torii(idx, new THREE.Vector3(0, 0, TORII_Z));
-  torii.fill(plaques);
+  torii.fill(plaques, occupiedSlots);
   world.scene.add(torii.group);
 }
 void loadTorii();
@@ -253,7 +345,59 @@ async function showEntryCard(): Promise<void> {
   renderEntryCard();
 }
 void showEntryCard();
-onLangChange(renderEntryCard);
+onLangChange(() => {
+  renderEntryCard();
+  torii.updatePlacard();
+});
+
+// --- Completion ceremony (the 50th plaque fills the gate) ----------------
+function runCompletionCeremony(toriiIdx: number, blessing: string): void {
+  const completedAt = new Date().toISOString();
+  controls.setMovementLocked(true);
+  // Pull the camera back to reveal the whole gate (~7s), skipped if reduced-motion.
+  if (!settings.reducedMotion) controls.focus(torii.center(), 7, 26);
+  torii.startCeremony(
+    { blessingText: blessing, completedAt, filled: 50 },
+    (i) => {
+      if (i % 7 === 0) playBell(); // a soft bell every few boards
+    },
+    () => {
+      if (!settings.reducedMotion) petalGather.gather(torii.center());
+      controls.setMovementLocked(false);
+      ceremonyCard.open({
+        toriiIdx,
+        blessing,
+        date: completedAt,
+        title: completedTitle(toriiIdx),
+      });
+      markCeremonySeen(toriiIdx);
+      // Move on to the fresh current torii so the visitor can keep exploring.
+      setTimeout(() => void loadTorii(), 1200);
+    }
+  );
+}
+
+// --- Returning owner: notify if your gate completed since last visit -----
+async function checkReturningCeremony(): Promise<void> {
+  const mine = loadMyPlaques();
+  if (mine.length === 0) return;
+  try {
+    const statuses = await fetchMyToriiStatus(mine.map((p) => ({ id: p.id })));
+    const done = statuses.find((s) => s.status === "completed" && !ceremonySeen(s.toriiIdx));
+    if (!done) return;
+    const info = await fetchTorii(done.toriiIdx);
+    ceremonyCard.open({
+      toriiIdx: done.toriiIdx,
+      blessing: info.blessingText ?? "",
+      date: info.completedAt ?? new Date().toISOString(),
+      title: t("ceremony.returning", { n: done.toriiIdx }),
+    });
+    markCeremonySeen(done.toriiIdx);
+  } catch {
+    /* backend down — skip */
+  }
+}
+void checkReturningCeremony();
 
 // --- 净手 (wash) flow ----------------------------------------------------
 let washed = false;
@@ -307,6 +451,7 @@ function showHint(text: string, ms: number): void {
 }
 // The wash hint appears only when the visitor walks near the 手水舍 (see tick).
 let washHintShown = false;
+let meowTimer = 3; // seconds until the next proximity meow check
 
 window.addEventListener("resize", () => handleResize(world, container));
 
@@ -324,7 +469,21 @@ function tick() {
   petalGather.update(dt);
   character.update(dt, elapsed);
   for (const npc of npcs) npc.update(dt, elapsed);
+  cat.update(dt, elapsed, character.position);
   controls.update(dt);
+
+  // A soft, closer-is-louder meow when the visitor is within ~15m of the cat.
+  meowTimer -= dt;
+  if (meowTimer <= 0) {
+    meowTimer = 3.5 + Math.random() * 2;
+    const d = Math.hypot(
+      character.position.x - cat.position.x,
+      character.position.z - cat.position.z
+    );
+    if (d < 15 && !isMuted()) {
+      playMeow(THREE.MathUtils.clamp((15 - d) / 15, 0.12, 1) * 0.7);
+    }
+  }
 
   // Show the wash hint once, when the visitor first comes near the 手水舍.
   if (!washed && !washHintShown && !washActive) {

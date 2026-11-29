@@ -70,6 +70,94 @@ export function makeShareCard(input: CardInput): string {
   return c.toDataURL("image/png");
 }
 
+/**
+ * A completion card for a finished torii: gate silhouette + "第 N 座鸟居" +
+ * blessing + date + "与另外 49 位一起". No other people's names appear.
+ */
+export function makeToriiCard(input: {
+  toriiIdx: number;
+  blessing: string;
+  date: string;
+}): string {
+  const W = 720;
+  const H = 1080;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d")!;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#d8eefb");
+  sky.addColorStop(0.6, "#f3ece3");
+  sky.addColorStop(1, "#f6e9ec");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // Large, glowing torii silhouette.
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = "#d8452e";
+  const cx = W / 2;
+  const top = 250;
+  const bottom = 760;
+  const pw = 34;
+  const span = 250;
+  ctx.fillRect(cx - span - pw / 2, top, pw, bottom - top);
+  ctx.fillRect(cx + span - pw / 2, top, pw, bottom - top);
+  ctx.fillRect(cx - span - 24, top + 170, span * 2 + 48, 28);
+  ctx.fillRect(cx - span - 90, top - 8, span * 2 + 180, 36);
+  ctx.fillRect(cx - span - 54, top + 44, span * 2 + 108, 26);
+  ctx.restore();
+  drawPetals(ctx, W, H);
+
+  ctx.fillStyle = "#3a2e2a";
+  ctx.textAlign = "center";
+  ctx.font = `700 54px "PingFang SC","Hiragino Sans",sans-serif`;
+  ctx.fillText(t("app.name"), W / 2, 110);
+  ctx.font = `700 40px "PingFang SC","Hiragino Sans",sans-serif`;
+  ctx.fillText(t("ceremony.gateN", { n: input.toriiIdx }), W / 2, 180);
+
+  // Blessing (wrapped).
+  ctx.fillStyle = "#4a3b34";
+  ctx.font = `500 34px "PingFang SC","Hiragino Sans",sans-serif`;
+  wrapCardText(ctx, input.blessing, W / 2, 850, W - 140, 50);
+
+  ctx.fillStyle = "#7a5a3a";
+  ctx.font = `400 26px "PingFang SC","Hiragino Sans",sans-serif`;
+  ctx.fillText(t("ceremony.withOthers"), W / 2, H - 120);
+  ctx.fillStyle = "#9a8a82";
+  ctx.font = `400 22px "PingFang SC","Hiragino Sans",sans-serif`;
+  ctx.fillText(input.date.slice(0, 10), W / 2, H - 76);
+
+  return c.toDataURL("image/png");
+}
+
+function wrapCardText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  top: number,
+  maxWidth: number,
+  lineHeight: number
+): void {
+  const lines: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const ch of para) {
+      if (ctx.measureText(line + ch).width > maxWidth && line) {
+        lines.push(line);
+        line = ch;
+      } else line += ch;
+    }
+    lines.push(line);
+  }
+  let y = top;
+  for (const l of lines) {
+    ctx.fillText(l, cx, y);
+    y += lineHeight;
+  }
+}
+
 /** Trigger a browser download of the card. */
 export function downloadCard(dataUrl: string, filename: string): void {
   const a = document.createElement("a");

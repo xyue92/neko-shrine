@@ -164,6 +164,10 @@ async function run() {
     check("torii 1 filled = 50", t1.json.filled === 50);
     const cur = await get(base, "/api/torii/current");
     check("next torii (#2) auto-created and open", cur.json.torii?.idx === 2 && cur.json.torii?.status === "open");
+    // my/torii-status reports the completed gate for a plaque on it.
+    const firstId = (await get(base, "/api/torii/1/plaques")).json.plaques[0].id;
+    const ts = await post(base, "/api/my/torii-status", { plaques: [{ id: firstId }] }, "20.9.9.9");
+    check("my/torii-status shows completed gate", ts.json.toriis?.[0]?.status === "completed" && ts.json.toriis?.[0]?.toriiIdx === 1, JSON.stringify(ts.json));
     await close();
   }
 

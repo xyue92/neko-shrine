@@ -5,7 +5,7 @@ import { t } from "./i18n";
 // Frontend API client. In dev, Vite proxies /api → http://localhost:8787.
 
 export interface CurrentTorii {
-  torii: { idx: number; capacity: number };
+  torii: { idx: number; capacity: number; status: "open" | "completed"; filled: number };
   occupiedSlots: number[];
 }
 
@@ -14,6 +14,8 @@ export interface CreatedPlaque {
   toriiIdx: number;
   slot: number;
   deleteCode: string;
+  completed: boolean;
+  blessingText: string | null;
 }
 
 export interface SubmitInput {
@@ -52,6 +54,51 @@ export async function fetchPlaques(
 ): Promise<{ plaques: ({ id: string } & PlaqueData)[]; total: number }> {
   const res = await request(`/api/torii/${idx}/plaques?offset=${offset}&limit=${limit}`);
   return asJson(res);
+}
+
+export interface ToriiInfo {
+  idx: number;
+  status: "open" | "completed";
+  filled: number;
+  capacity: number;
+  completedAt: string | null;
+  blessingText: string | null;
+}
+
+export async function fetchTorii(idx: number): Promise<ToriiInfo> {
+  return asJson<ToriiInfo>(await request(`/api/torii/${idx}`));
+}
+
+export interface MyToriiStatus {
+  id: string;
+  toriiIdx: number;
+  status: "open" | "completed";
+  completedAt: string | null;
+}
+
+export async function fetchMyToriiStatus(
+  plaques: { id: string }[]
+): Promise<MyToriiStatus[]> {
+  const res = await request("/api/my/torii-status", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ plaques }),
+  });
+  const data = await asJson<{ toriis: MyToriiStatus[] }>(res);
+  return data.toriis ?? [];
+}
+
+/** Fire-and-forget analytics event. */
+export async function postEvent(name: string, sessionId: string): Promise<void> {
+  try {
+    await fetch("/api/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name, sessionId }),
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function createPlaque(input: SubmitInput): Promise<CreatedPlaque> {

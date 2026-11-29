@@ -52,6 +52,7 @@ export class ClickMoveControls {
   private holdActive = false;
   private holdBlend = 0;
   private readonly focusDistance = 5.5;
+  private activeFocusDistance = 5.5; // distance used by the current timed focus
 
   // Pointer tracking.
   private pointerDown = false;
@@ -88,13 +89,17 @@ export class ClickMoveControls {
     this.slotPicker = { getMeshes, onPick };
   }
 
-  /** Briefly push the camera in toward a world point, then ease back. */
-  focus(point: THREE.Vector3, seconds: number): void {
+  /**
+   * Briefly frame a world point, then ease back. `distance` overrides the
+   * push-in distance — pass a large value to pull back and reveal (ceremony).
+   */
+  focus(point: THREE.Vector3, seconds: number, distance = this.focusDistance): void {
     this.holdActive = false;
     this.holdBlend = 0;
     this.focusPoint = point.clone();
     this.focusTimer = seconds;
     this.focusDuration = seconds;
+    this.activeFocusDistance = distance;
   }
 
   /** Push in and STAY on a point (inspect a plaque). Orbit works around it. */
@@ -270,8 +275,9 @@ export class ClickMoveControls {
         if (!this.holdActive && this.holdBlend <= 0) this.focusPoint = null;
       }
       if (this.focusPoint) {
+        const target = this.focusTimer > 0 ? this.activeFocusDistance : this.focusDistance;
         look.lerp(this.focusPoint, blend);
-        dist = THREE.MathUtils.lerp(this.distance, this.focusDistance, blend);
+        dist = THREE.MathUtils.lerp(this.distance, target, blend);
       }
     }
 

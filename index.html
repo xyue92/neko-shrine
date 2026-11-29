@@ -99,21 +99,96 @@
         color: var(--vermilion);
         margin-top: 8px;
       }
-      .bell-emoji {
-        display: inline-block;
+      /* Cute hanging bell */
+      #plaque-bell-wrap {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin: 2px 0 10px;
       }
-      #plaque-bell-btn.ring .bell-emoji {
-        animation: bell-wobble 0.6s ease;
+      #plaque-bell-wrap[hidden] {
+        display: none;
       }
-      @keyframes bell-wobble {
-        0%, 100% { transform: rotate(0); }
-        20% { transform: rotate(22deg); }
-        40% { transform: rotate(-18deg); }
-        60% { transform: rotate(12deg); }
-        80% { transform: rotate(-8deg); }
+      .bell-cord {
+        width: 2px;
+        height: 16px;
+        background: linear-gradient(#d8452e, #b8371f);
+        border-radius: 2px;
+      }
+      .cute-bell {
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        padding: 4px;
+        line-height: 0;
+        transform-origin: 50% 8%;
+      }
+      .cute-bell:focus-visible {
+        outline: 3px solid #f0a9b4;
+        outline-offset: 2px;
+        border-radius: 12px;
+      }
+      .bell-svg {
+        width: 64px;
+        height: 80px;
+        filter: drop-shadow(0 4px 6px rgba(216, 69, 46, 0.25));
+        transition: filter 0.3s ease;
+      }
+      .bell-body { fill: #f6c453; }
+      .bell-rim { fill: #e7a92f; }
+      .bell-loop { fill: none; stroke: #d79a2a; stroke-width: 2; }
+      .bell-clapper { fill: #e7a92f; }
+      .bell-bow { fill: #e8607a; }
+      .bell-caption {
+        margin-top: 4px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--vermilion);
+      }
+      .cute-bell.swing {
+        animation: bell-swing 0.9s ease;
+      }
+      .cute-bell.swing .bell-svg {
+        filter: drop-shadow(0 4px 14px rgba(246, 196, 83, 0.8));
+      }
+      @keyframes bell-swing {
+        0% { transform: rotate(0); }
+        15% { transform: rotate(26deg); }
+        35% { transform: rotate(-20deg); }
+        55% { transform: rotate(13deg); }
+        75% { transform: rotate(-7deg); }
+        100% { transform: rotate(0); }
+      }
+      /* Warm flash on the card when a blessing is sent */
+      .modal-card.warm {
+        animation: card-warm 1s ease;
+      }
+      @keyframes card-warm {
+        0%, 100% { box-shadow: 0 18px 50px rgba(40, 30, 28, 0.25); }
+        40% { box-shadow: 0 0 0 4px rgba(246, 196, 83, 0.5), 0 18px 50px rgba(246, 196, 83, 0.4); }
+      }
+      /* Petals that float up from the bell on ring */
+      .ring-petal {
+        position: absolute;
+        top: 40%;
+        width: 12px;
+        height: 12px;
+        border-radius: 60% 0 60% 0;
+        background: #f7c8d0;
+        pointer-events: none;
+        opacity: 0;
+        animation: petal-up 1.1s ease-out forwards;
+      }
+      @keyframes petal-up {
+        0% { transform: translate(0, 0) rotate(0); opacity: 0; }
+        20% { opacity: 0.95; }
+        100% { transform: translate(var(--dx), -90px) rotate(240deg); opacity: 0; }
       }
       @media (prefers-reduced-motion: reduce) {
-        #plaque-bell-btn.ring .bell-emoji { animation: none; }
+        .cute-bell.swing,
+        .modal-card.warm { animation: none; }
+        .ring-petal { display: none; }
       }
 
       /* Language selector */
@@ -132,6 +207,32 @@
         cursor: pointer;
         box-shadow: 0 4px 12px rgba(40, 30, 28, 0.18);
         z-index: 9;
+      }
+
+      /* Find-the-cat corner controls (bottom-left) */
+      #cat-controls {
+        position: fixed;
+        left: calc(env(safe-area-inset-left, 0px) + 14px);
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+        display: flex;
+        gap: 8px;
+        z-index: 8;
+      }
+      .cat-ctrl {
+        min-height: 40px;
+        padding: 0 14px;
+        border: none;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.82);
+        backdrop-filter: blur(6px);
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(40, 30, 28, 0.18);
+      }
+      .cat-ctrl.paw {
+        font-variant-numeric: tabular-nums;
       }
 
       /* Mute toggle */
@@ -419,6 +520,27 @@
 
     <!-- Sound mute toggle (default muted) -->
     <button id="mute-toggle" data-i18n-aria="mute.aria" aria-label="开启或关闭铃声" aria-pressed="true">🔕</button>
+
+    <!-- Find-the-cat corner controls -->
+    <div id="cat-controls">
+      <button id="hint-btn" class="cat-ctrl" type="button" data-i18n="cat.hintBtn">找找猫</button>
+      <button id="paw-btn" class="cat-ctrl paw" type="button" data-i18n-aria="cat.pawsAria" aria-label="肉球印册">
+        🐾 <span id="paw-count">0</span>
+      </button>
+    </div>
+
+    <!-- "Found the cat" card -->
+    <div id="found-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="found-phrase" hidden>
+      <div class="modal-backdrop" data-found-close></div>
+      <div class="modal-card" style="text-align: center;">
+        <div style="font-size: 40px;">🐱🌸</div>
+        <p id="found-phrase" class="blessing"></p>
+        <p id="found-paw" class="plaque-msg"></p>
+        <div class="modal-actions">
+          <button id="found-close-btn" class="btn primary" type="button" data-i18n="cat.foundClose">揉揉它</button>
+        </div>
+      </div>
+    </div>
     <div id="progress" aria-hidden="true">
       <svg viewBox="0 0 92 92" width="92" height="92">
         <circle class="track" cx="46" cy="46" r="40"></circle>
@@ -433,6 +555,21 @@
       </svg>
       <div class="label" data-i18n="progress.wash">净手</div>
     </div>
+    <!-- Torii completion card -->
+    <div id="ceremony-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="ceremony-title" hidden>
+      <div class="modal-backdrop" data-ceremony-close></div>
+      <div class="modal-card" style="text-align: center;">
+        <div style="font-size: 40px;">⛩️🌸</div>
+        <h2 id="ceremony-title"></h2>
+        <p id="ceremony-blessing" class="blessing"></p>
+        <p id="ceremony-date" class="plaque-where"></p>
+        <div class="modal-actions">
+          <button id="ceremony-close-btn" class="btn ghost" type="button" data-i18n="card.close">关闭</button>
+          <button id="ceremony-save-btn" class="btn primary" type="button" data-i18n="ceremony.saveCard">保存这座鸟居的卡片</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Plaque detail card (opens when you tap a hung plaque) -->
     <div id="plaque-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="plaque-name" hidden>
       <div class="modal-backdrop" data-plaque-close></div>
@@ -442,14 +579,24 @@
         <p id="plaque-owner" class="plaque-owner"></p>
         <p id="plaque-status" class="plaque-status"></p>
         <p id="plaque-where" class="plaque-where"></p>
+        <!-- A cute bell tied to the plaque (shown for others' plaques) -->
+        <div id="plaque-bell-wrap" hidden>
+          <span class="bell-cord" aria-hidden="true"></span>
+          <button id="plaque-bell-btn" class="cute-bell" type="button" aria-label="摇铃，送上祝福">
+            <svg class="bell-svg" viewBox="0 0 48 60" aria-hidden="true">
+              <path class="bell-bow" d="M24 9 C19 3 11 4 13 10 C14 13 20 12 24 11 C28 12 34 13 35 10 C37 4 29 3 24 9 Z"/>
+              <circle class="bell-loop" cx="24" cy="11" r="3"/>
+              <path class="bell-body" d="M24 14 C33 14 36 23 36 32 C36 39 38 43 41 46 L7 46 C10 43 12 39 12 32 C12 23 15 14 24 14 Z"/>
+              <ellipse class="bell-rim" cx="24" cy="46" rx="18" ry="4"/>
+              <circle class="bell-clapper" cx="24" cy="51" r="4"/>
+            </svg>
+          </button>
+          <div class="bell-caption" data-i18n="card.bell">摇铃 · 送上祝福</div>
+        </div>
         <p id="plaque-msg" class="plaque-msg" role="status" aria-live="polite"></p>
         <div class="modal-actions">
           <button id="plaque-close-btn" class="btn ghost" type="button" data-i18n="card.close">关闭</button>
           <button id="plaque-coat-btn" class="btn ghost" type="button" hidden data-i18n="card.coatEdit">补选毛色</button>
-          <button id="plaque-bell-btn" class="btn primary" type="button" hidden>
-            <span class="bell-emoji" aria-hidden="true">🔔</span>
-            <span data-i18n="card.bell">摇铃 · 送上祝福</span>
-          </button>
         </div>
       </div>
     </div>
