@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#bfe0f2" />
+    <title>猫の神社</title>
+    <style>
+      :root {
+        --sakura: #f7c8d0;
+        --vermilion: #d8452e;
+        --wood: #b08968;
+        --sky: #bfe0f2;
+        --ink: #3a2e2a;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--sky);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+          "Hiragino Sans", "Microsoft YaHei", sans-serif;
+        color: var(--ink);
+        -webkit-tap-highlight-color: transparent;
+        touch-action: none;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+      }
+      #app canvas {
+        display: block;
+      }
+
+      /* tiny HUD hint */
+      #hint {
+        position: fixed;
+        left: 50%;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+        transform: translateX(-50%);
+        padding: 8px 16px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.78);
+        backdrop-filter: blur(6px);
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        color: var(--ink);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.6s ease;
+      }
+      #hint.show {
+        opacity: 1;
+      }
+
+      /* Long-press progress ring (手水舍 净手) */
+      #progress {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: 92px;
+        height: 92px;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+        pointer-events: none;
+      }
+      #progress.show {
+        opacity: 1;
+      }
+      #progress svg {
+        transform: rotate(-90deg);
+      }
+      #progress .track {
+        fill: none;
+        stroke: rgba(255, 255, 255, 0.4);
+        stroke-width: 6;
+      }
+      #progress .fill {
+        fill: none;
+        stroke: var(--vermilion);
+        stroke-width: 6;
+        stroke-linecap: round;
+        transition: stroke-dashoffset 0.05s linear;
+      }
+      #progress .label {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        color: var(--ink);
+        letter-spacing: 0.05em;
+      }
+
+      /* --- Submit / success modal --- */
+      .modal {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        z-index: 10;
+      }
+      .modal[hidden] {
+        display: none;
+      }
+      .modal-backdrop {
+        position: absolute;
+        inset: 0;
+        background: rgba(40, 30, 28, 0.42);
+        backdrop-filter: blur(3px);
+      }
+      .modal-card {
+        position: relative;
+        width: 100%;
+        max-width: 360px;
+        max-height: calc(100dvh - 40px);
+        overflow-y: auto;
+        background: #fffdfb;
+        border-radius: 20px;
+        padding: 24px 22px calc(20px + env(safe-area-inset-bottom, 0px));
+        box-shadow: 0 18px 50px rgba(40, 30, 28, 0.25);
+      }
+      .modal-card h2 {
+        font-size: 20px;
+        margin-bottom: 16px;
+        color: var(--ink);
+      }
+      .modal-card label {
+        display: block;
+        font-size: 14px;
+        color: #5c4a42;
+        margin-bottom: 14px;
+      }
+      .modal-card input[type="text"] {
+        width: 100%;
+        margin-top: 6px;
+        padding: 12px 14px;
+        font-size: 16px; /* ≥16px avoids iOS zoom-on-focus */
+        border: 1.5px solid #e4d8d0;
+        border-radius: 12px;
+        color: var(--ink);
+        background: #fff;
+      }
+      .modal-card input[type="text"]:focus-visible,
+      .modal-card button:focus-visible,
+      .modal-card input[type="radio"]:focus-visible {
+        outline: 3px solid #f0a9b4;
+        outline-offset: 2px;
+      }
+      .modal-card fieldset {
+        border: none;
+        margin-bottom: 12px;
+      }
+      .modal-card legend {
+        font-size: 14px;
+        color: #5c4a42;
+        margin-bottom: 8px;
+      }
+      .radio-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border: 1.5px solid #e4d8d0;
+        border-radius: 12px;
+        margin-bottom: 8px;
+        font-size: 15px;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .radio-row input {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--vermilion);
+      }
+      .form-error {
+        color: #c0392b;
+        font-size: 13px;
+        min-height: 18px;
+        margin-bottom: 4px;
+      }
+      .modal-actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .btn {
+        flex: 1;
+        padding: 13px 10px;
+        font-size: 15px;
+        border-radius: 12px;
+        border: none;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .btn.primary {
+        background: var(--vermilion);
+        color: #fff;
+      }
+      .btn.primary:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .btn.ghost {
+        background: #f1e9e4;
+        color: #5c4a42;
+      }
+      .blessing {
+        font-size: 17px;
+        line-height: 1.7;
+        color: #4a3b34;
+        white-space: pre-line;
+        margin-bottom: 16px;
+      }
+      .delete-code-box {
+        background: #fbf4ee;
+        border: 1px dashed #e0c3a8;
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-bottom: 16px;
+      }
+      .dc-label {
+        font-size: 12px;
+        color: #8a7266;
+        margin-bottom: 6px;
+      }
+      .dc-code {
+        font-size: 28px;
+        letter-spacing: 0.3em;
+        font-weight: 700;
+        color: var(--vermilion);
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hint">点击地面，带小人走走</div>
+    <div id="progress" aria-hidden="true">
+      <svg viewBox="0 0 92 92" width="92" height="92">
+        <circle class="track" cx="46" cy="46" r="40"></circle>
+        <circle
+          class="fill"
+          cx="46"
+          cy="46"
+          r="40"
+          stroke-dasharray="251.3"
+          stroke-dashoffset="251.3"
+        ></circle>
+      </svg>
+      <div class="label">净手</div>
+    </div>
+    <!-- Submit / success modal -->
+    <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+      <div class="modal-backdrop" data-close></div>
+      <div class="modal-card">
+        <!-- Form view -->
+        <div id="form-view">
+          <h2 id="modal-title">把名字挂在这里</h2>
+          <label for="pet-name">猫咪名字
+            <input id="pet-name" type="text" maxlength="10" autocomplete="off"
+              enterkeyhint="next" placeholder="1–10 个字符" />
+          </label>
+          <label for="owner-name">主人昵称
+            <input id="owner-name" type="text" maxlength="10" autocomplete="off"
+              enterkeyhint="done" placeholder="昵称也可以" />
+          </label>
+          <fieldset>
+            <legend>猫咪状态</legend>
+            <label class="radio-row">
+              <input type="radio" name="pet-status" value="with_me" checked />
+              在身边，祝它平安
+            </label>
+            <label class="radio-row">
+              <input type="radio" name="pet-status" value="passed" />
+              已经离开，想念它
+            </label>
+          </fieldset>
+          <p id="form-error" class="form-error" role="alert" aria-live="assertive"></p>
+          <div class="modal-actions">
+            <button id="cancel-btn" class="btn ghost" type="button">取消</button>
+            <button id="submit-btn" class="btn primary" type="button">挂上名牌</button>
+          </div>
+        </div>
+        <!-- Success view -->
+        <div id="success-view" hidden>
+          <h2>挂好了 🌸</h2>
+          <p id="blessing" class="blessing"></p>
+          <div class="delete-code-box">
+            <div class="dc-label">删除码 · 请自行保存，用它可以删除这块名牌</div>
+            <div id="delete-code" class="dc-code"></div>
+          </div>
+          <div class="modal-actions">
+            <button id="save-card-btn" class="btn ghost" type="button">保存卡片</button>
+            <button id="done-btn" class="btn primary" type="button">完成</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

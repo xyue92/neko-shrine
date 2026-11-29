@@ -1,0 +1,238 @@
+import express, { type Request } from "express";
+import type { DB } from "./db";
+import { nowIso } from "./db";
+import { clientIp, hashIp, genDeleteCode, hashDeleteCode } from "./crypto";
+import { validateField, isBlocked } from "./moderation";
+import {
+  allowPerMinute,
+  dailyPlaqueCount,
+  DAILY_PLAQUE_LIMIT,
+} from "./rateLimit";
+import {
+  allocatePlaque,
+  placePlaqueAtSlot,
+  SlotTakenError,
+  BadSlotError,
+  type PlaqueRow,
+} from "./allocate";
+
+const EVENT_NAMES = new Set([
+  "enter",
+  "wash_done",
+  "plaque_created",
+  "omikuji_draw",
+  "amulet_click",
+  "share_card",
+]);
+
+const PET_STATUSES = new Set(["with_me", "passed"]);
+
+/** Build the Express app around an open database. */
+export function createApp(db: DB) {
+  const app = express();
+  app.use(express.json({ limit: "8kb" }));
+
+  const ipHashOf = (req: Request) =>
+    hashIp(clientIp(req.headers as Record<string, unknown>, req.socket.remoteAddress ?? ""));
+
+  const recordEvent = (name: string, sessionId: string) => {
+    db.prepare(
+      "insert into event (name, session_id, created_at) values (?, ?, ?)"
+    ).run(name, sessionId.slice(0, 64), nowIso());
+  };
+
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+  // --- Current torii + its occupied slots ---------------------------------
+  app.get("/api/torii/current", (_req, res) => {
+    const torii = db
+      .prepare("select id, idx, capacity from torii order by idx desc limit 1")
+      .get() as { id: number; idx: number; capacity: number };
+    const occupied = (
+      db
+        .prepare("select slot from plaque where torii_id = ? order by slot")
+        .all(torii.id) as { slot: number }[]
+    ).map((r) => r.slot);
+    res.json({
+      torii: { idx: torii.idx, capacity: torii.capacity },
+      occupiedSlots: occupied,
+    });
+  });
+
+  // --- Visible plaques on one torii (paged) -------------------------------
+  app.get("/api/torii/:idx/plaques", (req, res) => {
+    const idx = Number.parseInt(req.params.idx, 10);
+    if (!Number.isInteger(idx)) return res.status(400).json({ error: "bad idx" });
+    const torii = db.prepare("select id from torii where idx = ?").get(idx) as
+      | { id: number }
+      | undefined;
+    if (!torii) return res.status(404).json({ error: "torii not found" });
+
+    const limit = clamp(Number.parseInt(String(req.query.limit), 10) || 50, 1, 50);
+    const offset = Math.max(0, Number.parseInt(String(req.query.offset), 10) || 0);
+
+    const rows = db
+      .prepare(
+        `select id, slot, pet_name, owner_name, pet_status, created_at
+           from plaque
+          where torii_id = ? and status = 'visible'
+          order by slot limit ? offset ?`
+      )
+      .all(torii.id, limit, offset) as (PlaqueRow & { pet_name: string })[];
+
+    // Belt-and-suspenders: filter blocklist at display time too.
+    const plaques = rows
+      .filter((r) => !isBlocked(r.pet_name) && !isBlocked(r.owner_name))
+      .map(toPublicPlaque);
+
+    const total = (
+      db
+        .prepare(
+          "select count(*) as c from plaque where torii_id = ? and status = 'visible'"
+        )
+        .get(torii.id) as { c: number }
+    ).c;
+
+    res.json({ plaques, total });
+  });
+
+  // --- Create a plaque (validate → rate limit → atomic allocation) --------
+  app.post("/api/plaques", (req, res) => {
+    const ipHash = ipHashOf(req);
+
+    if (!allowPerMinute(ipHash)) {
+      return res.status(429).json({ error: "操作太频繁，请稍后再试" });
+    }
+
+    const pet = validateField("猫咪名字", req.body?.petName);
+    if (!pet.ok) return res.status(400).json({ error: pet.reason });
+    const owner = validateField("主人昵称", req.body?.ownerName);
+    if (!owner.ok) return res.status(400).json({ error: owner.reason });
+
+    const petStatus = req.body?.petStatus;
+    if (!PET_STATUSES.has(petStatus)) {
+      return res.status(400).json({ error: "猫咪状态无效" });
+    }
+
+    if (dailyPlaqueCount(db, ipHash) >= DAILY_PLAQUE_LIMIT) {
+      return res.status(429).json({ error: "今天挂牌已达上限，明天再来吧" });
+    }
+
+    const deleteCode = genDeleteCode();
+    const allocInput = {
+      petName: pet.value,
+      ownerName: owner.value,
+      petStatus,
+      deleteHash: hashDeleteCode(deleteCode),
+      ipHash,
+    };
+
+    // If the visitor picked a specific block, honor it; otherwise auto-fill.
+    const wantsSlot =
+      req.body?.slot !== undefined && req.body?.slot !== null;
+    let result;
+    try {
+      if (wantsSlot) {
+        const slot = Number(req.body.slot);
+        const toriiIdx = Number(req.body?.toriiIdx);
+        if (!Number.isInteger(toriiIdx)) {
+          return res.status(400).json({ error: "缺少 toriiIdx" });
+        }
+        result = placePlaqueAtSlot(db, allocInput, toriiIdx, slot);
+      } else {
+        result = allocatePlaque(db, allocInput);
+      }
+    } catch (err) {
+      if (err instanceof SlotTakenError) return res.status(409).json({ error: err.message });
+      if (err instanceof BadSlotError) return res.status(400).json({ error: err.message });
+      throw err;
+    }
+
+    recordEvent("plaque_created", String(req.body?.sessionId ?? ""));
+
+    res.json({
+      plaque: toPublicPlaque(result.plaque),
+      toriiIdx: result.toriiIdx,
+      slot: result.slot,
+      deleteCode, // plaintext — returned exactly once
+    });
+  });
+
+  // --- Delete with code ----------------------------------------------------
+  app.delete("/api/plaques/:id", (req, res) => {
+    const id = req.params.id;
+    const row = db.prepare("select id, delete_hash from plaque where id = ?").get(id) as
+      | { id: string; delete_hash: string }
+      | undefined;
+    if (!row) return res.status(404).json({ error: "名牌不存在" });
+
+    const code = String(req.body?.deleteCode ?? "");
+    if (hashDeleteCode(code) !== row.delete_hash) {
+      return res.status(403).json({ error: "删除码不正确" });
+    }
+    db.prepare("delete from report where plaque_id = ?").run(id);
+    db.prepare("delete from plaque where id = ?").run(id);
+    res.json({ ok: true });
+  });
+
+  // --- Report (auto-hide at 3) --------------------------------------------
+  app.post("/api/plaques/:id/report", (req, res) => {
+    const id = req.params.id;
+    const row = db.prepare("select id, status from plaque where id = ?").get(id) as
+      | { id: string; status: string }
+      | undefined;
+    if (!row) return res.status(404).json({ error: "名牌不存在" });
+
+    db.prepare(
+      "insert into report (plaque_id, reason, created_at) values (?, ?, ?)"
+    ).run(id, typeof req.body?.reason === "string" ? req.body.reason.slice(0, 200) : null, nowIso());
+
+    const count = (
+      db.prepare("select count(*) as c from report where plaque_id = ?").get(id) as {
+        c: number;
+      }
+    ).c;
+
+    let hidden = row.status === "hidden";
+    if (count >= 3 && !hidden) {
+      db.prepare("update plaque set status = 'hidden' where id = ?").run(id);
+      hidden = true;
+    }
+    res.json({ ok: true, reports: count, hidden });
+  });
+
+  // --- Analytics events ----------------------------------------------------
+  app.post("/api/events", (req, res) => {
+    const name = req.body?.name;
+    if (typeof name !== "string" || !EVENT_NAMES.has(name)) {
+      return res.status(400).json({ error: "未知事件" });
+    }
+    recordEvent(name, String(req.body?.sessionId ?? ""));
+    res.json({ ok: true });
+  });
+
+  return app;
+}
+
+function toPublicPlaque(row: {
+  id: string;
+  slot: number;
+  pet_name: string;
+  owner_name: string;
+  pet_status: string;
+  status?: string;
+  created_at: string;
+}) {
+  return {
+    id: row.id,
+    slot: row.slot,
+    petName: row.pet_name,
+    ownerName: row.owner_name,
+    status: row.pet_status, // 'with_me' | 'passed' (board color)
+    createdAt: row.created_at,
+  };
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
