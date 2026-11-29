@@ -9,8 +9,14 @@ import { Character } from "./entities/character";
 import { ClickMoveControls } from "./controls/clickMove";
 import { CHARACTER_COLORS } from "./palette";
 import { createSubmitModal } from "./ui/submitModal";
-import { fetchCurrentTorii, fetchPlaques } from "./api";
+import { createCoatPicker } from "./ui/coatPicker";
+import { createPlaqueCard } from "./ui/plaqueCard";
+import { fetchCurrentTorii, fetchPlaques, patchCoat, ringBell, fetchMyBells } from "./api";
 import { makeFakePlaques } from "./fakeData";
+import { loadMyPlaques, sessionId } from "./storage";
+import { isMuted, toggleMute, playBell } from "./bellSound";
+import { settings } from "./settings";
+import { t, getLang, setLang, LANGS, applyStaticI18n, onLangChange } from "./i18n";
 import type { PlaqueData } from "./scene/plaque";
 
 const container = document.getElementById("app")!;
@@ -57,6 +63,71 @@ world.scene.add(marker);
 let markerAge = 0;
 
 const submitModal = createSubmitModal();
+const coatPicker = createCoatPicker();
+const plaqueCard = createPlaqueCard();
+const muteToggle = document.getElementById("mute-toggle") as HTMLButtonElement;
+
+function isOwnPlaque(id: string): boolean {
+  return loadMyPlaques().some((p) => p.id === id);
+}
+
+/** Open the coat picker for one of my own 'unknown' plaques. */
+function openCoatEditFor(slot: number): void {
+  const data = torii.plaqueDataAt(slot);
+  const mine = data?.id ? loadMyPlaques().find((p) => p.id === data.id) : undefined;
+  if (!data || !mine) return;
+  coatPicker.open(data.coat, async (coat) => {
+    await patchCoat(mine.id, mine.deleteCode, coat);
+    torii.updatePlaqueCoat(slot, coat);
+  });
+}
+
+/** Tapping a hung plaque opens its detail card (+ 摇铃 for others' plaques). */
+function openPlaqueCard(slot: number): void {
+  const data = torii.plaqueDataAt(slot);
+  if (!data) return;
+  const own = !!data.id && isOwnPlaque(data.id);
+  const canRing = !own && !!data.id;
+  const canEditCoat = own && data.coat === "unknown";
+  plaqueCard.open({
+    data,
+    toriiIdx: torii.idx,
+    onBell: canRing
+      ? async () => {
+          const res = await ringBell(data.id!, sessionId());
+          if (!res.already) {
+            playBell();
+            if (!settings.reducedMotion) petalGather.gather(torii.slotWorldPosition(slot));
+          }
+          return res;
+        }
+      : undefined,
+    onCoatEdit: canEditCoat ? () => openCoatEditFor(slot) : undefined,
+  });
+}
+
+function refreshMuteButton(): void {
+  const muted = isMuted();
+  muteToggle.textContent = muted ? "🔕" : "🔔";
+  muteToggle.setAttribute("aria-pressed", String(muted));
+}
+muteToggle.addEventListener("click", () => {
+  toggleMute();
+  refreshMuteButton();
+});
+refreshMuteButton();
+
+// --- Language selector ---------------------------------------------------
+const langSelect = document.getElementById("lang-select") as HTMLSelectElement;
+for (const { key, label } of LANGS) {
+  const opt = document.createElement("option");
+  opt.value = key;
+  opt.textContent = label;
+  if (key === getLang()) opt.selected = true;
+  langSelect.appendChild(opt);
+}
+langSelect.addEventListener("change", () => setLang(langSelect.value as typeof LANGS[number]["key"]));
+applyStaticI18n(); // translate all static DOM to the saved/initial language
 
 const controls = new ClickMoveControls(world, character, (point) => {
   marker.position.set(point.x, 0.03, point.z);
@@ -67,12 +138,16 @@ const controls = new ClickMoveControls(world, character, (point) => {
 
 // Tapping an empty slot opens the submit form; tapping a hung plaque zooms in.
 controls.setSlotPicker(
-  () => (submitModal.isOpen ? [] : [...torii.emptyMeshes(), ...torii.plaqueMeshes()]),
+  () =>
+    submitModal.isOpen || plaqueCard.isOpen
+      ? []
+      : [...torii.emptyMeshes(), ...torii.plaqueMeshes()],
   (mesh) => {
-    // Existing plaque → push the camera in so it's readable.
+    // Existing plaque → zoom in and open its detail card.
     const plaqueSlot = torii.plaqueSlotOfMesh(mesh);
     if (plaqueSlot !== undefined) {
       controls.focusHold(torii.slotWorldPosition(plaqueSlot));
+      openPlaqueCard(plaqueSlot);
       return;
     }
 
@@ -86,6 +161,8 @@ controls.setSlotPicker(
         petName: result.plaque.petName,
         ownerName: result.plaque.ownerName,
         status: result.plaque.status,
+        coat: result.plaque.coat,
+        id: result.plaque.id,
       };
       // If the server put it on a different torii (this one just filled),
       // only render here when it belongs to this gate.
@@ -119,6 +196,64 @@ function rebuildTorii(idx: number, plaques: PlaqueData[]): void {
   world.scene.add(torii.group);
 }
 void loadTorii();
+
+// --- Entry card: welcome newcomers; show bell counts to returning owners -
+let entryMode: "welcome" | "owner" | null = null;
+let ownerBest: { name: string; today: number; yesterday: number } | null = null;
+
+function renderEntryCard(): void {
+  const card = document.getElementById("owner-card")!;
+  const textEl = document.getElementById("owner-card-text")!;
+  if (card.hidden || !entryMode) return;
+  if (entryMode === "welcome") {
+    textEl.textContent = t("welcome.greeting");
+  } else if (ownerBest && ownerBest.today > 0) {
+    textEl.textContent = t("owner.today", { name: ownerBest.name, n: ownerBest.today });
+  } else if (ownerBest && ownerBest.yesterday > 0) {
+    textEl.textContent = t("owner.yesterday", { name: ownerBest.name, n: ownerBest.yesterday });
+  } else {
+    textEl.textContent = t("owner.quiet"); // never a negative "nobody came" line
+  }
+}
+
+async function showEntryCard(): Promise<void> {
+  const card = document.getElementById("owner-card")!;
+  document
+    .getElementById("owner-card-close")!
+    .addEventListener("click", () => (card.hidden = true));
+
+  const mine = loadMyPlaques();
+  if (mine.length === 0) {
+    // New visitor with no plaques → a gentle welcome instead.
+    entryMode = "welcome";
+    card.hidden = false;
+    renderEntryCard();
+    return;
+  }
+
+  // Returning owner → show how many bells their cat has received.
+  entryMode = "owner";
+  try {
+    const bells = await fetchMyBells(
+      mine.map((p) => ({ id: p.id, deleteCode: p.deleteCode })),
+      sessionId()
+    );
+    const byId = new Map(bells.map((b) => [b.id, b]));
+    for (const p of mine) {
+      const b = byId.get(p.id);
+      if (!b) continue;
+      if (!ownerBest || b.today + b.yesterday > ownerBest.today + ownerBest.yesterday) {
+        ownerBest = { name: p.petName, today: b.today, yesterday: b.yesterday };
+      }
+    }
+  } catch {
+    /* backend down — still show the quiet "its plaque is here" line */
+  }
+  card.hidden = false;
+  renderEntryCard();
+}
+void showEntryCard();
+onLangChange(renderEntryCard);
 
 // --- 净手 (wash) flow ----------------------------------------------------
 let washed = false;
@@ -156,7 +291,7 @@ controls.registerHold({
         washActive = false;
         controls.setMovementLocked(false);
         lanterns.lightUp();
-        showHint("净手完成 · 沿参道往里走，给猫咪挂一块名牌吧", 6000);
+        showHint(t("hint.washDone"), 6000);
       });
     });
   },
@@ -170,7 +305,8 @@ function showHint(text: string, ms: number): void {
   window.clearTimeout(hintTimer);
   hintTimer = window.setTimeout(() => hint.classList.remove("show"), ms);
 }
-setTimeout(() => showHint("长按水池 3 秒，净手", 5000), 800);
+// The wash hint appears only when the visitor walks near the 手水舍 (see tick).
+let washHintShown = false;
 
 window.addEventListener("resize", () => handleResize(world, container));
 
@@ -189,6 +325,16 @@ function tick() {
   character.update(dt, elapsed);
   for (const npc of npcs) npc.update(dt, elapsed);
   controls.update(dt);
+
+  // Show the wash hint once, when the visitor first comes near the 手水舍.
+  if (!washed && !washHintShown && !washActive) {
+    const dx = character.position.x - chozuya.basinCenter.x;
+    const dz = character.position.z - chozuya.basinCenter.z;
+    if (dx * dx + dz * dz < 36) {
+      showHint(t("hint.wash"), 5000);
+      washHintShown = true;
+    }
+  }
 
   if (marker.visible) {
     markerAge += dt;

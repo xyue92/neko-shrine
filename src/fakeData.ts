@@ -1,4 +1,5 @@
 import type { PlaqueData } from "./scene/plaque";
+import { COAT_KEYS } from "./scene/coat";
 
 // Local test plaques for M3 (no backend yet). Fills ~30 of 50 slots so you can
 // see both the pink "with_me" and white "passed" boards, pillars + lintel,
@@ -27,5 +28,7 @@ export function makeFakePlaques(): PlaqueData[] {
     petName: NAMES[i % NAMES.length],
     ownerName: OWNERS[i % OWNERS.length],
     status: i % 3 === 0 ? "passed" : "with_me",
+    coat: COAT_KEYS[i % COAT_KEYS.length],
+    id: `fake-${slot}`, // stable seed for the coat pattern
   }));
 }

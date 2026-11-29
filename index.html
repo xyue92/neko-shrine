@@ -62,6 +62,129 @@
         opacity: 1;
       }
 
+      /* Plaque detail card */
+      .plaque-card {
+        text-align: center;
+        max-width: 320px;
+      }
+      .plaque-cat {
+        width: 128px;
+        height: 128px;
+        margin: 0 auto 8px;
+        display: block;
+      }
+      .plaque-card h2 {
+        margin-bottom: 4px;
+      }
+      .plaque-owner {
+        color: #6b5a52;
+        font-size: 14px;
+        margin-bottom: 8px;
+      }
+      .plaque-owner:empty {
+        display: none;
+      }
+      .plaque-status {
+        font-size: 14px;
+        color: #4a3b34;
+      }
+      .plaque-where {
+        font-size: 12px;
+        color: #9a8a82;
+        margin-top: 4px;
+      }
+      .plaque-msg {
+        min-height: 18px;
+        font-size: 13px;
+        color: var(--vermilion);
+        margin-top: 8px;
+      }
+      .bell-emoji {
+        display: inline-block;
+      }
+      #plaque-bell-btn.ring .bell-emoji {
+        animation: bell-wobble 0.6s ease;
+      }
+      @keyframes bell-wobble {
+        0%, 100% { transform: rotate(0); }
+        20% { transform: rotate(22deg); }
+        40% { transform: rotate(-18deg); }
+        60% { transform: rotate(12deg); }
+        80% { transform: rotate(-8deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #plaque-bell-btn.ring .bell-emoji { animation: none; }
+      }
+
+      /* Language selector */
+      #lang-select {
+        position: fixed;
+        left: calc(env(safe-area-inset-left, 0px) + 14px);
+        top: calc(env(safe-area-inset-top, 0px) + 14px);
+        height: 36px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.82);
+        backdrop-filter: blur(6px);
+        color: var(--ink);
+        font-size: 14px;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(40, 30, 28, 0.18);
+        z-index: 9;
+      }
+
+      /* Mute toggle */
+      #mute-toggle {
+        position: fixed;
+        right: calc(env(safe-area-inset-right, 0px) + 14px);
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+        width: 44px;
+        height: 44px;
+        border: none;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.82);
+        backdrop-filter: blur(6px);
+        font-size: 20px;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(40, 30, 28, 0.18);
+        z-index: 8;
+      }
+
+      /* Owner card */
+      #owner-card {
+        position: fixed;
+        left: 50%;
+        top: calc(env(safe-area-inset-top, 0px) + 14px);
+        transform: translateX(-50%);
+        max-width: 320px;
+        width: calc(100% - 32px);
+        padding: 14px 40px 14px 16px;
+        background: rgba(255, 253, 251, 0.95);
+        backdrop-filter: blur(6px);
+        border-radius: 14px;
+        box-shadow: 0 8px 24px rgba(40, 30, 28, 0.18);
+        color: var(--ink);
+        font-size: 14px;
+        line-height: 1.6;
+        z-index: 9;
+      }
+      #owner-card[hidden] {
+        display: none;
+      }
+      #owner-card-close {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 28px;
+        height: 28px;
+        border: none;
+        background: transparent;
+        font-size: 20px;
+        color: #9a8a82;
+        cursor: pointer;
+      }
+
       /* Long-press progress ring (手水舍 净手) */
       #progress {
         position: fixed;
@@ -192,6 +315,41 @@
         min-height: 18px;
         margin-bottom: 4px;
       }
+      /* Coat picker: a 2-column grid of radio rows with silhouette previews */
+      .coat-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .coat-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border: 1.5px solid #e4d8d0;
+        border-radius: 10px;
+        font-size: 13px;
+        color: var(--ink);
+        cursor: pointer;
+        min-height: 44px;
+      }
+      .coat-row:has(input:checked) {
+        border-color: var(--vermilion);
+        background: #fdeef0;
+      }
+      .coat-row input {
+        width: 16px;
+        height: 16px;
+        accent-color: var(--vermilion);
+        flex: none;
+      }
+      .coat-preview {
+        width: 32px;
+        height: 32px;
+        background: #efe7df;
+        border-radius: 7px;
+        flex: none;
+      }
       .modal-actions {
         display: flex;
         gap: 10px;
@@ -248,7 +406,19 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="hint">点击地面，带小人走走</div>
+    <div id="hint" data-i18n="hint.walk">点击地面，带小人走走</div>
+
+    <!-- Language selector -->
+    <select id="lang-select" data-i18n-aria="lang.aria" aria-label="选择语言"></select>
+
+    <!-- Owner card: how many bells your cat received (closable) -->
+    <div id="owner-card" hidden>
+      <button id="owner-card-close" aria-label="关闭">×</button>
+      <div id="owner-card-text"></div>
+    </div>
+
+    <!-- Sound mute toggle (default muted) -->
+    <button id="mute-toggle" data-i18n-aria="mute.aria" aria-label="开启或关闭铃声" aria-pressed="true">🔕</button>
     <div id="progress" aria-hidden="true">
       <svg viewBox="0 0 92 92" width="92" height="92">
         <circle class="track" cx="46" cy="46" r="40"></circle>
@@ -261,51 +431,92 @@
           stroke-dashoffset="251.3"
         ></circle>
       </svg>
-      <div class="label">净手</div>
+      <div class="label" data-i18n="progress.wash">净手</div>
     </div>
+    <!-- Plaque detail card (opens when you tap a hung plaque) -->
+    <div id="plaque-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="plaque-name" hidden>
+      <div class="modal-backdrop" data-plaque-close></div>
+      <div class="modal-card plaque-card">
+        <canvas id="plaque-cat" class="plaque-cat" width="128" height="128" aria-hidden="true"></canvas>
+        <h2 id="plaque-name">名字</h2>
+        <p id="plaque-owner" class="plaque-owner"></p>
+        <p id="plaque-status" class="plaque-status"></p>
+        <p id="plaque-where" class="plaque-where"></p>
+        <p id="plaque-msg" class="plaque-msg" role="status" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button id="plaque-close-btn" class="btn ghost" type="button" data-i18n="card.close">关闭</button>
+          <button id="plaque-coat-btn" class="btn ghost" type="button" hidden data-i18n="card.coatEdit">补选毛色</button>
+          <button id="plaque-bell-btn" class="btn primary" type="button" hidden>
+            <span class="bell-emoji" aria-hidden="true">🔔</span>
+            <span data-i18n="card.bell">摇铃 · 送上祝福</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Coat edit modal (补选毛色 for your own legacy plaque) -->
+    <div id="coat-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="coat-modal-title" hidden>
+      <div class="modal-backdrop" data-coat-close></div>
+      <div class="modal-card">
+        <h2 id="coat-modal-title" data-i18n="coatEdit.title">给它补选毛色</h2>
+        <div id="coat-edit-options" class="coat-grid"></div>
+        <p id="coat-edit-error" class="form-error" role="alert" aria-live="assertive"></p>
+        <div class="modal-actions">
+          <button id="coat-cancel-btn" class="btn ghost" type="button" data-i18n="submit.cancel">取消</button>
+          <button id="coat-save-btn" class="btn primary" type="button" data-i18n="coatEdit.save">保存毛色</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Submit / success modal -->
     <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
       <div class="modal-backdrop" data-close></div>
       <div class="modal-card">
         <!-- Form view -->
         <div id="form-view">
-          <h2 id="modal-title">把名字挂在这里</h2>
-          <label for="pet-name">猫咪名字
+          <h2 id="modal-title" data-i18n="submit.title">把名字挂在这里</h2>
+          <label for="pet-name">
+            <span data-i18n="submit.petName">猫咪名字</span>
             <input id="pet-name" type="text" maxlength="10" autocomplete="off"
-              enterkeyhint="next" placeholder="1–10 个字符" />
-          </label>
-          <label for="owner-name">主人昵称
-            <input id="owner-name" type="text" maxlength="10" autocomplete="off"
-              enterkeyhint="done" placeholder="昵称也可以" />
+              enterkeyhint="next" data-i18n-ph="submit.petNamePh" placeholder="1–10 个字符" />
           </label>
           <fieldset>
-            <legend>猫咪状态</legend>
+            <legend data-i18n="submit.coatQuestion">它是什么毛色？</legend>
+            <div id="coat-options" class="coat-grid"></div>
+          </fieldset>
+          <label for="owner-name">
+            <span data-i18n="submit.owner">主人昵称（可留空）</span>
+            <input id="owner-name" type="text" maxlength="10" autocomplete="off"
+              enterkeyhint="done" data-i18n-ph="submit.ownerPh" placeholder="不填也可以" />
+          </label>
+          <fieldset>
+            <legend data-i18n="submit.statusLegend">猫咪状态</legend>
             <label class="radio-row">
               <input type="radio" name="pet-status" value="with_me" checked />
-              在身边，祝它平安
+              <span data-i18n="status.with_me">在身边，祝它平安</span>
             </label>
             <label class="radio-row">
               <input type="radio" name="pet-status" value="passed" />
-              已经离开，想念它
+              <span data-i18n="status.passed">已经离开，想念它</span>
             </label>
           </fieldset>
           <p id="form-error" class="form-error" role="alert" aria-live="assertive"></p>
           <div class="modal-actions">
-            <button id="cancel-btn" class="btn ghost" type="button">取消</button>
-            <button id="submit-btn" class="btn primary" type="button">挂上名牌</button>
+            <button id="cancel-btn" class="btn ghost" type="button" data-i18n="submit.cancel">取消</button>
+            <button id="submit-btn" class="btn primary" type="button" data-i18n="submit.submit">挂上名牌</button>
           </div>
         </div>
         <!-- Success view -->
         <div id="success-view" hidden>
-          <h2>挂好了 🌸</h2>
+          <h2 data-i18n="success.title">挂好了 🌸</h2>
           <p id="blessing" class="blessing"></p>
           <div class="delete-code-box">
-            <div class="dc-label">删除码 · 请自行保存，用它可以删除这块名牌</div>
+            <div class="dc-label" data-i18n="success.deleteLabel">删除码 · 请自行保存，用它可以删除这块名牌</div>
             <div id="delete-code" class="dc-code"></div>
           </div>
           <div class="modal-actions">
-            <button id="save-card-btn" class="btn ghost" type="button">保存卡片</button>
-            <button id="done-btn" class="btn primary" type="button">完成</button>
+            <button id="save-card-btn" class="btn ghost" type="button" data-i18n="success.saveCard">保存卡片</button>
+            <button id="done-btn" class="btn primary" type="button" data-i18n="success.done">完成</button>
           </div>
         </div>
       </div>

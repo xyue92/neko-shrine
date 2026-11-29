@@ -1,4 +1,6 @@
 import type { PlaqueData, PetStatus } from "./scene/plaque";
+import type { CoatKey } from "./scene/coat";
+import { t } from "./i18n";
 
 // Frontend API client. In dev, Vite proxies /api → http://localhost:8787.
 
@@ -18,6 +20,7 @@ export interface SubmitInput {
   petName: string;
   ownerName: string;
   petStatus: PetStatus;
+  coat: CoatKey;
   toriiIdx: number; // which gate the chosen slot is on
   slot: number; // the exact block the visitor clicked
   sessionId?: string;
@@ -34,7 +37,7 @@ async function request(input: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(input, init);
   } catch {
-    throw new Error("连接服务器失败，请确认后端已启动（server/ npm run dev）");
+    throw new Error(t("err.network"));
   }
 }
 
@@ -65,6 +68,54 @@ export async function deletePlaque(id: string, deleteCode: string): Promise<void
     method: "DELETE",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ deleteCode }),
+  });
+  await asJson(res);
+}
+
+/** Ring a bell (anonymous blessing) for someone's plaque. */
+export async function ringBell(
+  id: string,
+  sessionId: string
+): Promise<{ ok: boolean; already: boolean }> {
+  const res = await request(`/api/plaques/${id}/bell`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sessionId }),
+  });
+  return asJson(res);
+}
+
+export interface BellCount {
+  id: string;
+  today: number;
+  yesterday: number;
+  total: number;
+}
+
+/** Owner-only bell counts — each plaque must carry its delete code. */
+export async function fetchMyBells(
+  plaques: { id: string; deleteCode: string }[],
+  sessionId: string
+): Promise<BellCount[]> {
+  const res = await request("/api/my/bells", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ plaques, sessionId }),
+  });
+  const data = await asJson<{ bells: BellCount[] }>(res);
+  return data.bells ?? [];
+}
+
+/** Edit a plaque's coat with its delete code (补选毛色 for legacy plaques). */
+export async function patchCoat(
+  id: string,
+  deleteCode: string,
+  coat: CoatKey
+): Promise<void> {
+  const res = await request(`/api/plaques/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ deleteCode, coat }),
   });
   await asJson(res);
 }

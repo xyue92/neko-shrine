@@ -13,6 +13,11 @@ export function hashDeleteCode(code: string): string {
   return createHash("sha256").update(`del:${SALT}:${code}`).digest("hex");
 }
 
+/** Anonymous per-visitor hash for bell rings (ip + session, salted). */
+export function visitorHash(ip: string, sessionId: string): string {
+  return createHash("sha256").update(`v:${SALT}:${ip}:${sessionId}`).digest("hex");
+}
+
 /** A 6-digit numeric delete code, zero-padded. */
 export function genDeleteCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, "0");

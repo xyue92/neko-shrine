@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { PALETTE } from "../palette";
+import { drawCat, type CoatKey } from "./coat";
 
 export type PetStatus = "with_me" | "passed";
 
@@ -8,6 +9,8 @@ export interface PlaqueData {
   petName: string;
   ownerName: string;
   status: PetStatus;
+  coat: CoatKey;
+  id?: string; // server id (used as the pattern seed; absent for local data)
 }
 
 // Board (絵馬) colors by status.
@@ -20,8 +23,10 @@ const BORDER = {
   passed: "#d9cfc0",
 } as const;
 
-const PLAQUE_W = 0.46;
-const PLAQUE_H = 0.52;
+// Smaller, portrait boards so the pillar stack does NOT overlap — otherwise the
+// coat silhouette (top of each board) would be hidden by the board above it.
+const PLAQUE_W = 0.3;
+const PLAQUE_H = 0.33;
 
 /**
  * A single hanging name plaque (絵馬): a flat ema-shaped board carrying a
@@ -46,10 +51,10 @@ export function createPlaque(data: PlaqueData): THREE.Mesh {
   return mesh;
 }
 
-/** Draws the ema board + vertical text to a canvas and wraps it as a texture. */
+/** Draws the ema board + coat silhouette + vertical text, wrapped as a texture. */
 function makePlaqueTexture(data: PlaqueData): THREE.CanvasTexture {
   const W = 230;
-  const H = 260;
+  const H = 252; // matches the 0.30 : 0.33 board aspect
   const SS = 2; // supersample for crisp text even on the far lintel plaques
   const c = document.createElement("canvas");
   c.width = W * SS;
@@ -58,9 +63,9 @@ function makePlaqueTexture(data: PlaqueData): THREE.CanvasTexture {
   ctx.scale(SS, SS); // draw in logical W×H coordinates at 2× resolution
 
   // --- Ema board silhouette (pointed top) ---
-  const inset = 16;
-  const shoulderY = 54;
-  const topPoint = { x: W / 2, y: 10 };
+  const inset = 14;
+  const shoulderY = 44;
+  const topPoint = { x: W / 2, y: 8 };
   ctx.beginPath();
   ctx.moveTo(topPoint.x, topPoint.y);
   ctx.lineTo(W - inset, shoulderY);
@@ -79,52 +84,63 @@ function makePlaqueTexture(data: PlaqueData): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(topPoint.x, 2);
-  ctx.lineTo(topPoint.x, 18);
+  ctx.lineTo(topPoint.x, 16);
   ctx.stroke();
 
-  // --- Vertical text column: big cat name, then small ·owner ---
+  // --- Coat silhouette (upper area) ---
+  const passed = data.status === "passed";
+  const seed = data.id ?? `${data.petName}:${data.slot}`;
+  const catH = 104;
+  drawCat(
+    ctx,
+    { x: W / 2 - 52, y: shoulderY + 2, w: 104, h: catH },
+    data.coat,
+    passed,
+    seed
+  );
+
+  // --- Horizontal text (lower area): cat name, then ·owner underneath ---
   const colX = W / 2;
-  const top = shoulderY + 10;
-  const bottom = H - inset - 10;
+  const top = shoulderY + catH + 4;
+  const bottom = H - inset - 8;
   const avail = bottom - top;
+  const maxW = W - inset * 2 - 10;
 
-  const name = [...data.petName].slice(0, 10);
-  const owner = [...data.ownerName].slice(0, 10);
+  const name = [...data.petName].slice(0, 10).join("");
+  const ownerRaw = [...(data.ownerName ?? "")].slice(0, 10).join("").trim();
+  const owner = ownerRaw ? `·${ownerRaw}` : "";
 
-  let bigFont = 44;
-  let smallFont = 22;
-  const gap = 10;
-  const need = () =>
-    name.length * (bigFont * 1.02) +
-    gap +
-    (1 + owner.length) * (smallFont * 1.05);
-  // Shrink to fit the board height.
-  const scale = Math.min(1, avail / need());
-  bigFont = Math.round(bigFont * scale);
-  smallFont = Math.round(smallFont * scale);
-  const bigLH = bigFont * 1.02;
-  const smallLH = smallFont * 1.05;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
 
-  const blockH =
-    name.length * bigLH + gap + (1 + owner.length) * smallLH;
-  let y = top + Math.max(0, (avail - blockH) / 2);
+  // Fit the name to the board width.
+  let bigFont = 40;
+  ctx.font = `800 ${bigFont}px "PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif`;
+  while (bigFont > 14 && ctx.measureText(name).width > maxW) {
+    bigFont -= 2;
+    ctx.font = `800 ${bigFont}px "PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif`;
+  }
+  let smallFont = owner ? Math.min(22, bigFont * 0.56) : 0;
+
+  const bigLH = bigFont * 1.1;
+  const smallLH = owner ? smallFont * 1.2 : 0;
+  const blockH = bigLH + smallLH;
+  let cy = top + Math.max(0, (avail - blockH) / 2) + bigLH / 2;
 
   ctx.fillStyle = "#3a2e2a";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-
   ctx.font = `800 ${bigFont}px "PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif`;
-  for (const ch of name) {
-    ctx.fillText(ch, colX, y);
-    y += bigLH;
-  }
+  ctx.fillText(name, colX, cy);
 
-  y += gap;
-  ctx.fillStyle = "#6b5a52";
-  ctx.font = `500 ${smallFont}px "PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif`;
-  for (const ch of ["·", ...owner]) {
-    ctx.fillText(ch, colX, y);
-    y += smallLH;
+  if (owner) {
+    cy += bigLH / 2 + smallLH / 2;
+    ctx.fillStyle = "#6b5a52";
+    ctx.font = `500 ${smallFont}px "PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif`;
+    // Shrink owner too if long.
+    while (smallFont > 10 && ctx.measureText(owner).width > maxW) {
+      smallFont -= 1;
+      ctx.font = `500 ${smallFont}px "PingFang SC","Hiragino Sans","Microsoft YaHei",sans-serif`;
+    }
+    ctx.fillText(owner, colX, cy);
   }
 
   const tex = new THREE.CanvasTexture(c);

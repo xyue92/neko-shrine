@@ -2,6 +2,8 @@ import { createPlaque, type CreatedPlaque } from "../api";
 import { randomBlessing } from "../blessings";
 import { makeShareCard, downloadCard } from "./shareCard";
 import { saveMyPlaque, sessionId } from "../storage";
+import { buildCoatRadios } from "./coatOptions";
+import { t, onLangChange } from "../i18n";
 import type { PetStatus } from "../scene/plaque";
 
 export interface SubmitModal {
@@ -28,6 +30,12 @@ export function createSubmitModal(): SubmitModal {
   const deleteCodeEl = el<HTMLDivElement>("delete-code");
   const saveCardBtn = el<HTMLButtonElement>("save-card-btn");
   const doneBtn = el<HTMLButtonElement>("done-btn");
+  const coatOptions = el<HTMLDivElement>("coat-options");
+  let getCoat = buildCoatRadios(coatOptions, "coat", "orange");
+  // Rebuild coat labels/previews when the language changes.
+  onLangChange(() => {
+    getCoat = buildCoatRadios(coatOptions, "coat", getCoat());
+  });
 
   let open = false;
   let slot = 0;
@@ -47,6 +55,7 @@ export function createSubmitModal(): SubmitModal {
     petName.value = "";
     ownerName.value = "";
     (modal.querySelector<HTMLInputElement>('input[value="with_me"]')!).checked = true;
+    (coatOptions.querySelector<HTMLInputElement>('input[value="orange"]')!).checked = true;
     submitBtn.disabled = false;
     setTimeout(() => petName.focus(), 30);
   }
@@ -66,9 +75,9 @@ export function createSubmitModal(): SubmitModal {
 
   async function submit(): Promise<void> {
     const pet = petName.value.trim();
-    const owner = ownerName.value.trim();
-    if (pet.length < 1 || owner.length < 1) {
-      errorEl.textContent = "猫咪名字和主人昵称都要填哦。";
+    const owner = ownerName.value.trim(); // optional
+    if (pet.length < 1) {
+      errorEl.textContent = t("submit.needName");
       return;
     }
     const status = selectedStatus();
@@ -79,6 +88,7 @@ export function createSubmitModal(): SubmitModal {
         petName: pet,
         ownerName: owner,
         petStatus: status,
+        coat: getCoat(),
         toriiIdx,
         slot,
         sessionId: sessionId(),
@@ -120,9 +130,11 @@ export function createSubmitModal(): SubmitModal {
       petName: lastResult.plaque.petName,
       ownerName: lastResult.plaque.ownerName,
       status: lastResult.plaque.status,
+      coat: lastResult.plaque.coat,
       blessing: lastBlessing,
       toriiIdx: lastResult.toriiIdx,
       slot: lastResult.slot,
+      id: lastResult.plaque.id,
     });
     downloadCard(url, `neko-shrine-${lastResult.plaque.petName}.png`);
   }

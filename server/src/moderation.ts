@@ -57,3 +57,14 @@ export function validateField(label: string, raw: unknown): FieldResult {
 
   return { ok: true, value };
 }
+
+/**
+ * Like validateField, but an empty/absent value is allowed and yields "".
+ * Used for the optional owner nickname.
+ */
+export function validateOptionalField(label: string, raw: unknown): FieldResult {
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
+    return { ok: true, value: "" };
+  }
+  return validateField(label, raw);
+}

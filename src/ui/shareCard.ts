@@ -1,12 +1,16 @@
 import type { PetStatus } from "../scene/plaque";
+import { drawCat, type CoatKey } from "../scene/coat";
+import { t } from "../i18n";
 
 interface CardInput {
   petName: string;
   ownerName: string;
   status: PetStatus;
+  coat: CoatKey;
   blessing: string;
   toriiIdx: number;
   slot: number; // 0-based slot index
+  id?: string; // coat-pattern seed
 }
 
 /**
@@ -36,11 +40,11 @@ export function makeShareCard(input: CardInput): string {
   ctx.fillStyle = "#3a2e2a";
   ctx.textAlign = "center";
   ctx.font = `700 54px "PingFang SC","Hiragino Sans",sans-serif`;
-  ctx.fillText("猫の神社", W / 2, 110);
+  ctx.fillText(t("app.name"), W / 2, 110);
   ctx.font = `400 24px "PingFang SC","Hiragino Sans",sans-serif`;
   ctx.fillStyle = "#6b5a52";
   ctx.fillText(
-    `第 ${input.toriiIdx} 座鸟居 · 第 ${input.slot + 1} 个位置`,
+    t("card.gateSpot", { torii: input.toriiIdx, pos: input.slot + 1 }),
     W / 2,
     150
   );
@@ -61,7 +65,7 @@ export function makeShareCard(input: CardInput): string {
   // Footer.
   ctx.fillStyle = "#9a8a82";
   ctx.font = `400 22px "PingFang SC","Hiragino Sans",sans-serif`;
-  ctx.fillText("这里没有账号，只留下名字。", W / 2, H - 70);
+  ctx.fillText(t("card.footer"), W / 2, H - 70);
 
   return c.toDataURL("image/png");
 }
@@ -135,25 +139,44 @@ function drawPlaque(
   ctx.strokeStyle = input.status === "passed" ? "#d9cfc0" : "#dfa3b0";
   ctx.stroke();
 
-  // Vertical cat name + ·owner.
-  ctx.fillStyle = "#3a2e2a";
+  // Coat silhouette at the top of the board.
+  const catH = 128;
+  drawCat(
+    ctx,
+    { x: cx - 70, y: shoulder + 10, w: 140, h: catH },
+    input.coat,
+    input.status === "passed",
+    input.id ?? `${input.petName}:${input.slot}`
+  );
+
+  // Horizontal cat name + ·owner (below the cat).
   ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  const name = [...input.petName].slice(0, 10);
-  let y = shoulder + 20;
-  const big = 48;
+  ctx.textBaseline = "middle";
+  const name = [...input.petName].slice(0, 10).join("");
+  const ownerRaw = [...(input.ownerName ?? "")].slice(0, 10).join("").trim();
+  const owner = ownerRaw ? `·${ownerRaw}` : "";
+  const maxW = w - 36;
+
+  let big = 54;
   ctx.font = `700 ${big}px "PingFang SC","Hiragino Sans",sans-serif`;
-  for (const ch of name) {
-    ctx.fillText(ch, cx, y);
-    y += big * 1.02;
+  while (big > 20 && ctx.measureText(name).width > maxW) {
+    big -= 2;
+    ctx.font = `700 ${big}px "PingFang SC","Hiragino Sans",sans-serif`;
   }
-  y += 10;
-  ctx.fillStyle = "#6b5a52";
-  const small = 24;
-  ctx.font = `500 ${small}px "PingFang SC","Hiragino Sans",sans-serif`;
-  for (const ch of ["·", ...[...input.ownerName].slice(0, 10)]) {
-    ctx.fillText(ch, cx, y);
-    y += small * 1.05;
+  let y = shoulder + 24 + catH + big / 2 + 6;
+  ctx.fillStyle = "#3a2e2a";
+  ctx.fillText(name, cx, y);
+
+  if (owner) {
+    let small = Math.min(28, big * 0.52);
+    ctx.font = `500 ${small}px "PingFang SC","Hiragino Sans",sans-serif`;
+    while (small > 12 && ctx.measureText(owner).width > maxW) {
+      small -= 1;
+      ctx.font = `500 ${small}px "PingFang SC","Hiragino Sans",sans-serif`;
+    }
+    y += big / 2 + small / 2 + 8;
+    ctx.fillStyle = "#6b5a52";
+    ctx.fillText(owner, cx, y);
   }
   ctx.restore();
 }

@@ -1,11 +1,32 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import type { DB } from "./db";
 import { nowIso } from "./db";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+// Completion blessings assigned to a torii when its 50th slot fills.
+const TORII_BLESSINGS: string[] = JSON.parse(
+  readFileSync(join(__dirname, "toriiBlessings.json"), "utf8")
+);
+
+export type Coat =
+  | "unknown"
+  | "orange"
+  | "black"
+  | "white"
+  | "cow"
+  | "calico"
+  | "tabby"
+  | "gray"
+  | "point";
 
 export interface AllocateInput {
   petName: string;
   ownerName: string;
   petStatus: "with_me" | "passed";
+  coat: Coat;
   deleteHash: string;
   ipHash: string;
 }
@@ -17,7 +38,8 @@ export interface PlaqueRow {
   pet_name: string;
   owner_name: string;
   pet_status: "with_me" | "passed";
-  status: "visible" | "hidden";
+  coat: Coat;
+  status: "visible" | "hidden" | "removed";
   created_at: string;
 }
 
@@ -25,6 +47,8 @@ export interface AllocateResult {
   plaque: PlaqueRow;
   toriiIdx: number;
   slot: number;
+  completed: boolean; // did this submission fill (complete) the torii?
+  blessingText: string | null; // the torii's completion blessing, if completed
 }
 
 /** The visitor asked for a specific slot that was already taken. */
@@ -84,11 +108,12 @@ export function placePlaqueAtSlot(
   }
   const tx = db.transaction((): AllocateResult => {
     const torii = db
-      .prepare("select id, idx from torii where idx = ?")
-      .get(toriiIdx) as { id: number; idx: number } | undefined;
+      .prepare("select id, idx, capacity from torii where idx = ?")
+      .get(toriiIdx) as { id: number; idx: number; capacity: number } | undefined;
     if (!torii) throw new BadSlotError("鸟居不存在");
     const plaque = insertPlaque(db, torii.id, slot, input);
-    return { plaque, toriiIdx: torii.idx, slot };
+    const fin = finalizeAfterInsert(db, torii.id, torii.idx, torii.capacity);
+    return { plaque, toriiIdx: torii.idx, slot, ...fin };
   });
   try {
     return tx();
@@ -147,10 +172,70 @@ function runAllocation(db: DB, input: AllocateInput): AllocateResult {
     }
 
     const plaque = insertPlaque(db, toriiId, slot, input);
-    return { plaque, toriiIdx, slot };
+    const fin = finalizeAfterInsert(db, toriiId, toriiIdx, capacity);
+    return { plaque, toriiIdx, slot, ...fin };
   });
 
   return tx();
+}
+
+/**
+ * Called inside the insert transaction. If this torii's occupied slots now
+ * equal its capacity, mark it completed (assign the least-used blessing), set
+ * completed_at, and create the next (open) torii — all atomically, so the 50th
+ * submission and only that one triggers completion exactly once.
+ *
+ * Occupancy counts ALL plaque rows for the torii regardless of status: slots
+ * are never reused, so hidden/removed plaques still hold their slot.
+ */
+function finalizeAfterInsert(
+  db: DB,
+  toriiId: number,
+  toriiIdx: number,
+  capacity: number
+): { completed: boolean; blessingText: string | null } {
+  const filled = (
+    db.prepare("select count(*) as c from plaque where torii_id = ?").get(toriiId) as {
+      c: number;
+    }
+  ).c;
+  if (filled < capacity) return { completed: false, blessingText: null };
+
+  const blessing = pickLeastUsedBlessing(db);
+  db.prepare(
+    "update torii set status = 'completed', completed_at = ?, blessing_text = ? where id = ? and status = 'open'"
+  ).run(nowIso(), blessing, toriiId);
+
+  // Extend the 参道 with the next torii (unique(idx) guards against dupes).
+  const exists = db
+    .prepare("select 1 from torii where idx = ?")
+    .get(toriiIdx + 1);
+  if (!exists) {
+    db.prepare(
+      "insert into torii (idx, capacity, created_at) values (?, ?, ?)"
+    ).run(toriiIdx + 1, capacity, nowIso());
+  }
+  return { completed: true, blessingText: blessing };
+}
+
+/** Choose the completion blessing currently used by the fewest toriis. */
+function pickLeastUsedBlessing(db: DB): string {
+  const rows = db
+    .prepare(
+      "select blessing_text as t, count(*) as c from torii where blessing_text is not null group by blessing_text"
+    )
+    .all() as { t: string; c: number }[];
+  const used = new Map(rows.map((r) => [r.t, r.c]));
+  let best = TORII_BLESSINGS[0];
+  let bestCount = Infinity;
+  for (const b of TORII_BLESSINGS) {
+    const c = used.get(b) ?? 0;
+    if (c < bestCount) {
+      bestCount = c;
+      best = b;
+    }
+  }
+  return best;
 }
 
 /** Insert one plaque row and return it (throws UNIQUE on slot collision). */
@@ -163,8 +248,8 @@ function insertPlaque(
   const id = randomUUID();
   db.prepare(
     `insert into plaque
-       (id, torii_id, slot, pet_name, owner_name, pet_status, delete_hash, ip_hash, status, created_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
+       (id, torii_id, slot, pet_name, owner_name, pet_status, coat, delete_hash, ip_hash, status, created_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
   ).run(
     id,
     toriiId,
@@ -172,13 +257,14 @@ function insertPlaque(
     input.petName,
     input.ownerName,
     input.petStatus,
+    input.coat,
     input.deleteHash,
     input.ipHash,
     nowIso()
   );
   return db
     .prepare(
-      "select id, torii_id, slot, pet_name, owner_name, pet_status, status, created_at from plaque where id = ?"
+      "select id, torii_id, slot, pet_name, owner_name, pet_status, coat, status, created_at from plaque where id = ?"
     )
     .get(id) as PlaqueRow;
 }

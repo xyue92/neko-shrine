@@ -16,9 +16,10 @@ const PILLAR_H = 9.0;
 const NUKI_Y = 7.4; // lower tie beam (貫) — also holds the lintel plaques
 const PLAQUE_Z = 0.46; // plaques sit just in front of the structure
 
-// Pillar plaque stacking.
-const PILLAR_Y0 = 0.9;
-const PILLAR_DY = 0.33; // 20 boards 0.9 → 7.17, dense ema look
+// Pillar plaque stacking. DY ≥ plaque height (0.33) so boards don't overlap —
+// the coat silhouette sits at the top of each board and must stay visible.
+const PILLAR_Y0 = 0.7;
+const PILLAR_DY = 0.35; // 20 boards 0.7 → 7.35 (just under the 貫 at 7.4)
 
 // Lintel plaque row along the 貫.
 const LINTEL_X0 = -2.7;
@@ -72,6 +73,8 @@ export class Torii {
   private readonly emptyBySlot = new Map<number, EmptyMarker>();
   private readonly meshToSlot = new Map<THREE.Object3D, number>();
   private readonly plaqueMeshToSlot = new Map<THREE.Object3D, number>();
+  private readonly plaqueMeshBySlot = new Map<number, THREE.Mesh>();
+  private readonly dataBySlot = new Map<number, PlaqueData>();
   private readonly swingers: Swinger[] = [];
 
   constructor(idx: number, position: THREE.Vector3) {
@@ -151,10 +154,33 @@ export class Torii {
     mesh.position.set(t.x, t.y, t.z);
     this.group.add(mesh);
     this.plaqueMeshToSlot.set(mesh, data.slot);
+    this.plaqueMeshBySlot.set(data.slot, mesh);
+    this.dataBySlot.set(data.slot, data);
     if (swing && !settings.reducedMotion) {
       this.swingers.push({ mesh, age: 0, baseZ: mesh.rotation.z });
     }
     return mesh;
+  }
+
+  /** The plaque data at a slot (for inspecting / 补选毛色). */
+  plaqueDataAt(slot: number): PlaqueData | undefined {
+    return this.dataBySlot.get(slot);
+  }
+
+  /** Re-render a plaque with a new coat (after a successful PATCH). */
+  updatePlaqueCoat(slot: number, coat: PlaqueData["coat"]): void {
+    const data = this.dataBySlot.get(slot);
+    const old = this.plaqueMeshBySlot.get(slot);
+    if (!data || !old) return;
+    const baseZ = old.rotation.z;
+    this.group.remove(old);
+    old.geometry.dispose();
+    (old.material as THREE.Material & { map?: THREE.Texture }).map?.dispose();
+    (old.material as THREE.Material).dispose();
+    this.plaqueMeshToSlot.delete(old);
+    const next = { ...data, coat };
+    const mesh = this.placePlaque(next, false);
+    mesh.rotation.z = baseZ;
   }
 
   /** Meshes a tap can land on to open the submit form (empty slots only). */
