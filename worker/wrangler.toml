@@ -1,0 +1,12 @@
+name = "neko-shrine"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+
+# D1 database binding. After `wrangler d1 create neko`, paste the printed
+# database_id below (and keep database_name = "neko").
+[[d1_databases]]
+binding = "DB"
+database_name = "neko"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Set a real salt in production:  wrangler secret put NEKO_SALT

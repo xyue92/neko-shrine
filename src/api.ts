@@ -2,7 +2,13 @@ import type { PlaqueData, PetStatus } from "./scene/plaque";
 import type { CoatKey } from "./scene/coat";
 import { t } from "./i18n";
 
-// Frontend API client. In dev, Vite proxies /api → http://localhost:8787.
+// Frontend API client.
+// - In dev, VITE_API_BASE is empty → requests hit "/api/…" and Vite proxies
+//   them to the local backend (http://localhost:8787).
+// - On GitHub Pages, VITE_API_BASE is set at build time to the Worker URL
+//   (e.g. https://neko-shrine.<you>.workers.dev), so requests go there.
+const API_BASE = ((import.meta as unknown as { env?: { VITE_API_BASE?: string } }).env
+  ?.VITE_API_BASE ?? "").replace(/\/$/, "");
 
 export interface CurrentTorii {
   torii: { idx: number; capacity: number; status: "open" | "completed"; filled: number };
@@ -37,7 +43,7 @@ async function asJson<T>(res: Response): Promise<T> {
 /** fetch wrapper that turns a network failure into a readable message. */
 async function request(input: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    return await fetch(API_BASE + input, init);
   } catch {
     throw new Error(t("err.network"));
   }
@@ -91,7 +97,7 @@ export async function fetchMyToriiStatus(
 /** Fire-and-forget analytics event. */
 export async function postEvent(name: string, sessionId: string): Promise<void> {
   try {
-    await fetch("/api/events", {
+    await fetch(API_BASE + "/api/events", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name, sessionId }),

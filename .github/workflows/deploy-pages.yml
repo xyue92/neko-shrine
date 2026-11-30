@@ -28,6 +28,10 @@ jobs:
         env:
           # Serve from https://<user>.github.io/neko-shrine/
           VITE_BASE: /neko-shrine/
+          # Point the frontend at the Worker backend. Set this in the repo:
+          # Settings → Secrets and variables → Actions → Variables → API_BASE
+          # e.g. https://neko-shrine.<your-subdomain>.workers.dev
+          VITE_API_BASE: ${{ vars.API_BASE }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

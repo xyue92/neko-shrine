@@ -20,10 +20,11 @@ No account. No photos. No chatting. You only ever leave a *name*.
 You need [Node.js](https://nodejs.org) 18 or newer. Open two terminals:
 
 ```bash
-# 1) backend
-cd server
+# 1) backend (Cloudflare Worker + D1, run locally with Wrangler)
+cd worker
 npm install
-npm run dev        # runs on http://localhost:8787
+npm run db:init:local      # create the local database tables (first time only)
+npm run dev                # runs on http://localhost:8787
 
 # 2) frontend (in another terminal)
 npm install
@@ -75,10 +76,11 @@ follows your system's *reduce motion* setting.
 需要 [Node.js](https://nodejs.org) 18 或更新版本。开两个终端：
 
 ```bash
-# 1) 后端
-cd server
+# 1) 后端（Cloudflare Worker + D1，用 Wrangler 本地跑）
+cd worker
 npm install
-npm run dev        # 运行在 http://localhost:8787
+npm run db:init:local      # 建本地数据库表（仅首次）
+npm run dev                # 运行在 http://localhost:8787
 
 # 2) 前端（另一个终端）
 npm install
@@ -125,10 +127,11 @@ npm run dev        # 运行在 http://localhost:5173
 [Node.js](https://nodejs.org) 18 以上が必要です。ターミナルを2つ開きます：
 
 ```bash
-# 1) バックエンド
-cd server
+# 1) バックエンド（Cloudflare Worker + D1、Wrangler でローカル起動）
+cd worker
 npm install
-npm run dev        # http://localhost:8787 で起動
+npm run db:init:local      # ローカルDBのテーブル作成（初回のみ）
+npm run dev                # http://localhost:8787 で起動
 
 # 2) フロントエンド（別のターミナル）
 npm install
