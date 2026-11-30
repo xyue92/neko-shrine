@@ -2,11 +2,19 @@ import * as THREE from "three";
 import { PALETTE } from "../palette";
 import { settings } from "../settings";
 
+/** A circular no-go footprint on the ground (trees, pillars, buildings…). */
+export interface Obstacle {
+  x: number;
+  z: number;
+  r: number;
+}
+
 export interface World {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
   ground: THREE.Mesh; // flat raycast target for click-to-move
+  obstacles: Obstacle[]; // things the character / cat shouldn't walk through
 }
 
 /**
@@ -78,14 +86,17 @@ export function createWorld(container: HTMLElement): World {
   scene.add(path);
 
   // --- Low-poly sakura trees lining the 参道 ---
+  const obstacles: Obstacle[] = [];
   for (let i = 0; i < 12; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const z = -8 - Math.floor(i / 2) * 16 - (side > 0 ? 5 : 0);
     const scale = 0.85 + Math.random() * 0.5;
-    scene.add(createSakuraTree(side * (6 + Math.random() * 2.5), z, scale));
+    const x = side * (6 + Math.random() * 2.5);
+    scene.add(createSakuraTree(x, z, scale));
+    obstacles.push({ x, z, r: 0.8 * scale + 0.6 }); // trunk + walking margin
   }
 
-  return { scene, camera, renderer, ground };
+  return { scene, camera, renderer, ground, obstacles };
 }
 
 // Blossom tones — shared so every tree reads as the same species.

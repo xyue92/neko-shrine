@@ -8,6 +8,7 @@ import { PetalGather } from "./scene/celebrate";
 import { Character } from "./entities/character";
 import { Cat } from "./entities/cat";
 import { todaysSpot } from "./catSpots";
+import { resolveObstacles, nudgeOutside } from "./collision";
 import { randomCatPhrase } from "./catPhrases";
 import { dayStr } from "./day";
 import { ClickMoveControls } from "./controls/clickMove";
@@ -64,6 +65,15 @@ const TORII_Z = -30;
 let torii = new Torii(1, new THREE.Vector3(0, 0, TORII_Z));
 world.scene.add(torii.group);
 
+// Static obstacle footprints so the character/cat don't walk through things
+// (trees are already registered in world.obstacles).
+world.obstacles.push({ x: 5.5, z: 2, r: 1.9 }); // 手水舍
+world.obstacles.push({ x: -3.2, z: TORII_Z, r: 0.7 }, { x: 3.2, z: TORII_Z, r: 0.7 }); // torii pillars
+for (let i = 0; i < 6; i++) {
+  const z = -6 - i * 8; // lantern pairs (mirror of Lanterns)
+  world.obstacles.push({ x: -2.7, z, r: 0.45 }, { x: 2.7, z, r: 0.45 });
+}
+
 const character = new Character(0);
 character.object.position.set(0, 0, 6);
 world.scene.add(character.object);
@@ -78,8 +88,11 @@ for (const [i, spot] of ([[-4, 4], [8, 5], [-2, -4]] as const).entries()) {
   npcs.push(npc);
 }
 
-// The shrine cat — same spot for everyone today (date-seeded).
-const cat = new Cat(todaysSpot());
+// The shrine cat — same spot for everyone today (date-seeded), nudged clear of
+// any tree/obstacle so it never sits inside one.
+const rawSpot = todaysSpot();
+const safeSpot = nudgeOutside(rawSpot.x, rawSpot.z, world.obstacles, 0.5);
+const cat = new Cat({ ...rawSpot, x: safeSpot.x, z: safeSpot.z });
 world.scene.add(cat.object);
 
 const marker = makeMarker();
@@ -468,8 +481,10 @@ function tick() {
   torii.update(elapsed, character.position, dt);
   petalGather.update(dt);
   character.update(dt, elapsed);
+  resolveObstacles(character.position, world.obstacles, 0.6); // keep off trees etc.
   for (const npc of npcs) npc.update(dt, elapsed);
   cat.update(dt, elapsed, character.position);
+  resolveObstacles(cat.position, world.obstacles, 0.4);
   controls.update(dt);
 
   // A soft, closer-is-louder meow when the visitor is within ~15m of the cat.

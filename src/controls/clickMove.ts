@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { World } from "../scene/world";
 import type { Character } from "../entities/character";
 import { settings } from "../settings";
+import { nudgeOutside } from "../collision";
 
 interface HoldTarget {
   mesh: THREE.Object3D;
@@ -231,6 +232,10 @@ export class ClickMoveControls {
     const hit = this.raycaster.intersectObject(this.world.ground, false)[0];
     if (hit) {
       this.releaseFocus(); // walking away ends an inspect-zoom
+      // Don't let the target sit inside a tree/pillar — snap it to clear ground.
+      const safe = nudgeOutside(hit.point.x, hit.point.z, this.world.obstacles, 0.6);
+      hit.point.x = safe.x;
+      hit.point.z = safe.z;
       this.character.walkTo(hit.point);
       this.onTapGround?.(hit.point);
     }
