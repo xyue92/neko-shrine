@@ -4,84 +4,161 @@ import type { CatSpot } from "../catSpots";
 
 type CatState = "sleeping" | "approaching" | "rubbing" | "returning";
 
+const CORE_Y = 0.38; // torso pivot height
+
 /**
- * An original low-poly "shrine cat": a cream loaf body, round head, ears and a
- * swaying tail — no brand or existing character. It rests at its daily spot,
- * pads over to greet a nearby visitor (rubbing against them), then wanders
- * back to sleep when they leave. Reduced motion keeps it still (sitting pose).
+ * The shrine cat — an original cute, chibi toon cat (big head, big glossy eyes,
+ * blush, calico fur, a curly tail). It rests at its daily spot, pads over to
+ * greet a nearby visitor (rubbing against them), then wanders back to sleep.
+ * Reduced motion keeps it still. No brand or existing character is used.
  */
 export class Cat {
   readonly object = new THREE.Group();
   readonly place: CatSpot["place"];
   private readonly spot: THREE.Vector3;
+
   private readonly body: THREE.Mesh;
+  private readonly skull: THREE.Mesh;
   private readonly head: THREE.Group;
-  private readonly tail: THREE.Mesh;
-  private readonly materials: THREE.MeshLambertMaterial[];
+  private readonly eyes: THREE.Group[] = [];
+  private readonly ears: THREE.Group[] = [];
+  private readonly legs: THREE.Group[] = [];
+  private readonly tail: THREE.Group;
+  private readonly fadeMats: THREE.Material[] = [];
+  private readonly blushMats: THREE.Material[] = [];
 
   private state: CatState = "sleeping";
   private readonly speed = 2.4;
   private movePhase = 0;
-  private fade = 0; // 0→1 fade-in
+  private fade = 0;
+  private blinkIn = 2 + Math.random() * 3;
+  private blink = 0;
+  private earTwitch = 3 + Math.random() * 4;
+  private tailX = 0; // current tail base lift (lerped)
+  private legSwing = 0; // current leg walk amplitude (lerped)
 
   constructor(spot: CatSpot) {
     this.place = spot.place;
     this.spot = new THREE.Vector3(spot.x, 0, spot.z);
     this.object.position.copy(this.spot);
 
-    const cream = new THREE.MeshLambertMaterial({ color: 0xefe6d6, transparent: true });
-    const tan = new THREE.MeshLambertMaterial({ color: 0xd9c3a8, transparent: true });
-    const pink = new THREE.MeshLambertMaterial({ color: 0xe7a0a8, transparent: true });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x4a3b34, transparent: true });
-    this.materials = [cream, tan, pink, dark];
+    const grad = toonGradient();
+    const toon = (color: number) => {
+      const m = new THREE.MeshToonMaterial({ color, gradientMap: grad, transparent: true });
+      this.fadeMats.push(m);
+      return m;
+    };
+    const bodyMat = new THREE.MeshToonMaterial({
+      map: makeCalicoTexture(),
+      gradientMap: grad,
+      transparent: true,
+    });
+    this.fadeMats.push(bodyMat);
+    const creamMat = toon(0xf6efe4); // head, legs, tail
+    const orangeEar = toon(0xef9a46);
+    const whiteMat = toon(0xfbf6ef); // chest, muzzle, paws
+    const pinkMat = toon(0xf2a6b2); // inner ear
+    const noseMat = toon(0xe88a9a);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2320, transparent: true });
+    const shineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true });
+    this.fadeMats.push(eyeMat, shineMat);
+    const blushMat = new THREE.MeshBasicMaterial({ color: 0xf6a9b0, transparent: true, opacity: 0.5 });
+    this.blushMats.push(blushMat);
 
-    // Loaf body.
-    this.body = mesh(new THREE.SphereGeometry(0.42, 14, 10), cream);
-    this.body.scale.set(1.15, 0.78, 1.35);
-    this.body.position.y = 0.34;
-    this.object.add(this.body);
+    const core = new THREE.Group();
+    core.position.y = CORE_Y;
+    this.object.add(core);
 
-    // Head group (so it can tilt/bob).
+    // Elongated body + white belly.
+    this.body = solid(new THREE.SphereGeometry(0.42, 20, 16), bodyMat);
+    this.body.scale.set(0.82, 0.62, 1.2);
+    this.body.position.set(0, 0, -0.05);
+    core.add(this.body);
+    const chest = solid(new THREE.SphereGeometry(0.3, 16, 14), whiteMat);
+    chest.scale.set(0.72, 0.5, 0.85);
+    chest.position.set(0, -0.08, 0.2);
+    core.add(chest);
+
+    // Four short legs (pivot groups so they can swing when walking).
+    for (const [lx, lz] of [[-0.16, 0.18], [0.16, 0.18], [-0.16, -0.26], [0.16, -0.26]] as const) {
+      const hip = new THREE.Group();
+      hip.position.set(lx, -0.06, lz);
+      const leg = solid(new THREE.CylinderGeometry(0.12, 0.13, 0.26, 10), creamMat);
+      leg.position.y = -0.13;
+      hip.add(leg);
+      const paw = solid(new THREE.SphereGeometry(0.13, 12, 10), whiteMat);
+      paw.scale.set(1, 0.6, 1.25);
+      paw.position.set(0, -0.25, 0.03);
+      hip.add(paw);
+      core.add(hip);
+      this.legs.push(hip);
+    }
+
+    // Big head.
     this.head = new THREE.Group();
-    this.head.position.set(0, 0.55, 0.42);
-    const skull = mesh(new THREE.SphereGeometry(0.3, 14, 10), cream);
-    this.head.add(skull);
-    for (const sx of [-1, 1]) {
-      const ear = mesh(new THREE.ConeGeometry(0.14, 0.22, 4), cream);
-      ear.position.set(sx * 0.17, 0.26, 0);
-      ear.rotation.x = -0.15;
-      this.head.add(ear);
-      const inner = mesh(new THREE.ConeGeometry(0.07, 0.14, 4), tan);
-      inner.position.set(sx * 0.17, 0.26, 0.03);
-      inner.rotation.x = -0.15;
-      this.head.add(inner);
-    }
-    const nose = mesh(new THREE.SphereGeometry(0.05, 6, 6), pink);
-    nose.position.set(0, 0, 0.3);
+    this.head.position.set(0, 0.36, 0.46);
+    core.add(this.head);
+    this.skull = solid(new THREE.SphereGeometry(0.48, 22, 18), creamMat);
+    this.head.add(this.skull);
+
+    const muzzle = solid(new THREE.SphereGeometry(0.17, 16, 14), whiteMat);
+    muzzle.scale.set(1.1, 0.6, 0.42);
+    muzzle.position.set(0, -0.12, 0.38);
+    this.head.add(muzzle);
+    const nose = solid(new THREE.SphereGeometry(0.05, 10, 8), noseMat);
+    nose.position.set(0, -0.05, 0.46);
     this.head.add(nose);
+
     for (const sx of [-1, 1]) {
-      const eye = mesh(new THREE.SphereGeometry(0.04, 6, 6), dark);
-      eye.position.set(sx * 0.12, 0.06, 0.27);
+      const eye = new THREE.Group();
+      eye.position.set(sx * 0.21, 0.05, 0.38);
+      const ball = solid(new THREE.SphereGeometry(0.125, 16, 14), eyeMat);
+      ball.scale.set(0.85, 1.1, 0.6);
+      eye.add(ball);
+      const shine = solid(new THREE.SphereGeometry(0.042, 8, 8), shineMat);
+      shine.position.set(sx * -0.03 + 0.03, 0.05, 0.1);
+      eye.add(shine);
       this.head.add(eye);
+      this.eyes.push(eye);
     }
-    this.object.add(this.head);
-
-    // Tail.
-    this.tail = mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.6, 6), cream);
-    this.tail.geometry.translate(0, 0.3, 0); // pivot at base
-    this.tail.position.set(-0.3, 0.34, -0.4);
-    this.tail.rotation.set(0.6, 0, 0.3);
-    this.object.add(this.tail);
-
-    // Four stubby paws.
-    for (const [px, pz] of [[-0.18, 0.3], [0.18, 0.3], [-0.18, -0.25], [0.18, -0.25]]) {
-      const paw = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.14, 8), cream);
-      paw.position.set(px, 0.07, pz);
-      this.object.add(paw);
+    for (const sx of [-1, 1]) {
+      const blush = solid(new THREE.SphereGeometry(0.1, 10, 8), blushMat);
+      blush.scale.set(1, 0.6, 0.4);
+      blush.position.set(sx * 0.32, -0.08, 0.33);
+      this.head.add(blush);
     }
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Group();
+      ear.position.set(sx * 0.33, 0.42, 0);
+      const outer = solid(new THREE.ConeGeometry(0.2, 0.34, 5), sx === -1 ? orangeEar : creamMat);
+      ear.add(outer);
+      const inner = solid(new THREE.ConeGeometry(0.11, 0.22, 5), pinkMat);
+      inner.position.set(0, -0.02, 0.05);
+      ear.add(inner);
+      ear.rotation.z = sx * -0.12;
+      this.head.add(ear);
+      this.ears.push(ear);
+    }
+
+    // Curly single-piece tail.
+    this.tail = new THREE.Group();
+    this.tail.position.set(0, 0.04, -0.46);
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.0, 0.34, -0.02),
+      new THREE.Vector3(0.05, 0.6, 0.14),
+      new THREE.Vector3(0.09, 0.72, 0.38),
+      new THREE.Vector3(0.02, 0.64, 0.58),
+    ]);
+    const tailMesh = solid(new THREE.TubeGeometry(tailCurve, 24, 0.055, 8, false), creamMat);
+    this.tail.add(tailMesh);
+    const tailTip = solid(new THREE.SphereGeometry(0.07, 10, 8), whiteMat);
+    tailTip.position.copy(tailCurve.getPoint(1));
+    this.tail.add(tailTip);
+    core.add(this.tail);
 
     this.body.name = "shrine-cat";
-    skull.name = "shrine-cat";
+    this.skull.name = "shrine-cat";
   }
 
   get position(): THREE.Vector3 {
@@ -90,7 +167,7 @@ export class Cat {
 
   /** Meshes a tap can land on (body + head). */
   pickMeshes(): THREE.Object3D[] {
-    return [this.body, this.head.children[0]];
+    return [this.body, this.skull];
   }
 
   isNear(playerPos: THREE.Vector3, r: number): boolean {
@@ -100,49 +177,67 @@ export class Cat {
   }
 
   update(dt: number, elapsed: number, playerPos: THREE.Vector3): void {
-    // Gentle fade-in.
+    // Fade in.
     if (this.fade < 1) {
       this.fade = Math.min(1, this.fade + dt * 1.5);
-      for (const m of this.materials) m.opacity = this.fade;
+      for (const m of this.fadeMats) (m as THREE.Material & { opacity: number }).opacity = this.fade;
+      for (const m of this.blushMats) (m as THREE.Material & { opacity: number }).opacity = this.fade * 0.5;
     }
 
     const pos = this.object.position;
     const dx = playerPos.x - pos.x;
     const dz = playerPos.z - pos.z;
     const dist = Math.hypot(dx, dz);
-
-    // Idle breathing + tail sway (calmer when sleeping).
     const awake = this.state !== "sleeping";
-    const breathe = 1 + Math.sin(elapsed * 2) * (awake ? 0.05 : 0.03);
-    this.body.scale.y = 0.78 * breathe;
-    const tailAmp = awake ? 0.5 : 0.2;
-    this.tail.rotation.z = 0.3 + Math.sin(elapsed * 3) * tailAmp;
+
+    // --- Idle cuteness (always) ---
+    this.body.scale.y = 0.62 * (1 + Math.sin(elapsed * 2.2) * 0.03);
+
+    // Blink (skipped under reduced motion → eyes stay open).
+    let eyeScaleY = 1;
+    if (!settings.reducedMotion) {
+      this.blinkIn -= dt;
+      if (this.blinkIn <= 0 && this.blink <= 0) { this.blink = 0.16; this.blinkIn = 2.5 + Math.random() * 3.5; }
+      if (this.blink > 0) { this.blink -= dt; eyeScaleY = Math.max(0.08, Math.abs(this.blink - 0.08) / 0.08); }
+      this.earTwitch -= dt;
+      if (this.earTwitch <= 0) this.earTwitch = 2.5 + Math.random() * 4;
+      const tw = this.earTwitch < 0.25 ? Math.sin(this.earTwitch * 40) * 0.2 : 0;
+      this.ears[0].rotation.z = -0.12 + tw;
+      this.ears[1].rotation.z = 0.12 - tw;
+    }
+    for (const e of this.eyes) e.scale.y = eyeScaleY;
+
+    // Tail: up when awake, lowered when asleep; gentle sway.
+    const tailTarget = awake ? -0.3 : 0.4;
+    this.tailX += (tailTarget - this.tailX) * Math.min(1, dt * 3);
+    const sway = settings.reducedMotion ? 0 : Math.sin(elapsed * (awake ? 3 : 1.6)) * (awake ? 0.22 : 0.1);
+    this.tail.rotation.x = this.tailX;
+    this.tail.rotation.z = sway;
 
     if (settings.reducedMotion) {
-      // Stay put in a sitting pose; just face the player if they're close.
+      this.head.rotation.x = 0;
       if (dist < 3) this.faceTo(dx, dz);
       return;
     }
 
+    // --- State machine (movement + behaviour) ---
+    let walking = false;
     switch (this.state) {
       case "sleeping":
-        this.head.rotation.x = 0.35; // head tucked down
+        this.head.rotation.x += (0.3 - this.head.rotation.x) * Math.min(1, dt * 5); // head tucked
         if (dist < 3) this.state = "approaching";
         break;
 
       case "approaching": {
-        this.head.rotation.x = 0;
+        this.head.rotation.x += (0 - this.head.rotation.x) * Math.min(1, dt * 5);
         this.faceTo(dx, dz);
-        // Aim for a spot ~0.9m from the player.
         const stop = 0.9;
         if (dist > stop + 0.1) {
-          this.movePhase += dt * 12;
+          walking = true;
           const step = Math.min(this.speed * dt, dist - stop);
           pos.x += (dx / dist) * step;
           pos.z += (dz / dist) * step;
-          pos.y = Math.abs(Math.sin(this.movePhase)) * 0.07; // little hops
         } else {
-          pos.y = 0;
           this.state = "rubbing";
         }
         break;
@@ -150,8 +245,7 @@ export class Cat {
 
       case "rubbing":
         this.faceTo(dx, dz);
-        // Lean + sway against the visitor.
-        this.object.rotation.z = Math.sin(elapsed * 6) * 0.12;
+        this.object.rotation.z = Math.sin(elapsed * 6) * 0.12; // nuzzle sway
         this.head.rotation.x = Math.sin(elapsed * 6) * 0.1 - 0.05;
         if (dist > 4) {
           this.object.rotation.z = 0;
@@ -165,19 +259,28 @@ export class Cat {
         const td = Math.hypot(tx, tz);
         this.faceTo(tx, tz);
         if (td > 0.08) {
-          this.movePhase += dt * 10;
+          walking = true;
           const step = Math.min(this.speed * dt, td);
           pos.x += (tx / td) * step;
           pos.z += (tz / td) * step;
-          pos.y = Math.abs(Math.sin(this.movePhase)) * 0.06;
         } else {
           pos.set(this.spot.x, 0, this.spot.z);
           this.state = "sleeping";
         }
-        if (dist < 3) this.state = "approaching"; // they came back
+        if (dist < 3) this.state = "approaching";
         break;
       }
     }
+
+    // Walk animation: little hop + alternating diagonal leg swing.
+    this.legSwing += ((walking ? 1 : 0) - this.legSwing) * Math.min(1, dt * 8);
+    if (walking) this.movePhase += dt * 12;
+    pos.y = this.legSwing * Math.abs(Math.sin(this.movePhase)) * 0.07;
+    const s = Math.sin(this.movePhase) * 0.5 * this.legSwing;
+    this.legs[0].rotation.x = s; // FL
+    this.legs[3].rotation.x = s; // BR
+    this.legs[1].rotation.x = -s; // FR
+    this.legs[2].rotation.x = -s; // BL
   }
 
   private faceTo(dx: number, dz: number): void {
@@ -185,8 +288,55 @@ export class Cat {
   }
 }
 
-function mesh(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
+function solid(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = !settings.lowQuality;
   return m;
+}
+
+let sharedGrad: THREE.Texture | null = null;
+function toonGradient(): THREE.Texture {
+  if (sharedGrad) return sharedGrad;
+  const data = new Uint8Array([120, 190, 255]);
+  const tex = new THREE.DataTexture(data, data.length, 1, THREE.RedFormat);
+  tex.needsUpdate = true;
+  sharedGrad = tex;
+  return tex;
+}
+
+/** Calico fur texture: cream base with a few soft-edged orange/black blotches. */
+function makeCalicoTexture(): THREE.Texture {
+  const w = 512;
+  const h = 256;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#fbf6ef";
+  ctx.fillRect(0, 0, w, h);
+  const blob = (x: number, y: number, r: number, color: string) => {
+    const g = ctx.createRadialGradient(x, y, r * 0.25, x, y, r);
+    g.addColorStop(0, color);
+    g.addColorStop(0.7, color);
+    g.addColorStop(1, color + "00");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.7 + Math.random() * 0.5), Math.random() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  const orange = "#ef9a46";
+  const black = "#4a3f38";
+  const clusters: [number, number, string, number][] = [
+    [150, 110, orange, 2],
+    [360, 120, orange, 2],
+    [430, 120, black, 1],
+  ];
+  for (const [cx, cy, col, n] of clusters) {
+    for (let i = 0; i < n; i++) {
+      blob(cx + (Math.random() - 0.5) * 55, cy + (Math.random() - 0.5) * 40, 42 + Math.random() * 30, col);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
