@@ -1,127 +1,169 @@
-# 猫の神社 · neko-shrine
+# 猫の神社 · neko-shrine 🐱🌸
 
-一个纯网页的 3D 小神社（MVP）。见 `docs/` 或原始需求文档。
+A tiny 3D sakura shrine on the web, for people who love cats.
 
-## 当前进度
+**[English](#english) · [中文](#中文) · [日本語](#日本語)**
 
-- **M1 脚手架** ✅ — 地面、天空、飘落花瓣、积木风小人、点击移动、拖动转视角。
-- **M2 手水舍** ✅ — 石质水池 + 木勺 + 红顶手水舍，长按净手、水面涟漪、路灯依次亮起、背景 NPC 氛围。
-- **M3 鸟居与名牌（本地假数据）** ✅ — 朱红鸟居，50 格布局规则（左柱/右柱/横梁），canvas 竖排文字绘马名牌，粉/白木牌，空位靠近发亮。
-- **M4 后端** ✅ — Node + Express + SQLite，建表、REST API、事务内原子分配 slot、鸟居自动扩展、审核（字符/长度/屏蔽词/URL电话）、限流（每 IP 每天 3 / 每分钟 5）、举报自动隐藏。
-- **M5 提交流程** ✅ — 前端接入后端：点击空位 → 表单 → 提交 → 名牌摆动挂上、花瓣聚拢、镜头拉近、祝福语、6 位删除码（存 localStorage）、保存分享卡片。
-- **V2-1 软删除 + 鸟居落成数据层** ✅ — 删除改软删除（slot 永不复用）；torii 加 status/completed_at/blessing_text；第 50 块在事务内自动落成并建下一座。
-- **V2-2 毛色剪影名牌** ✅ — 8 种毛色，名牌上半部坐姿猫剪影（按 id 种子程序化花纹）+ 下半部横排名字；主人昵称可选；POST 校验 coat，PATCH 补选毛色；分享卡片带剪影。
-- **多语言（中/英/日）** ✅ — 左上角语言切换，界面文案 + 祝福语 + 分享卡片全部本地化（`src/i18n.ts`）；语言存 localStorage，默认跟随浏览器。用户输入的猫名/昵称保持原样不翻译。
-- **V2-3 落成仪式 + 扁额** ✅ — 鸟居顶部扁額（未落成显示「第 N 座 · 31/50」，≥45 显示「还差 N 位」；落成显示祝词 + 日期）；隐藏/删除的格子渲染为空白木牌（slot 不复用）；第 50 块触发落成仪式（逐块点亮 + 轻铃 + 镜头拉远 + 花瓣 + 祝词淡入）并自动切到新鸟居；落成分享卡片；回访主人提示「你所在的第 N 座鸟居落成了」（每人每座仅一次）。
-- **V2-5 神社猫 + 找猫彩蛋** ✅ — 全员当天同一只猫、同一位置（日期种子，`?day=` 可调试）；状态机 睡觉→靠近→蹭人→回去睡；1.5m 内点猫触发「找到了」（喵一声 + 花瓣 + 随机温柔短语 ≥20 条/语言 + 肉球印，每天一枚，存本地）；角落肉球册与「找找猫」提示按钮（2 分钟冷却、模糊位置文字）；15m 内越近越清晰的猫叫（尊重静音）；减少动效下猫静止淡入。
-- **V2-4 摇铃祝福** ✅ — 点名牌放大后出现「摇铃」按钮，匿名送祝福（每访客每天每块一次、每天 30 次上限）；WebAudio 合成铃声（默认静音、右下角开关）；自己的名牌不显示铃铛；主人回访看到「收到 N 次铃声」卡片（仅主人可见，凭删除码）。
+---
 
-## 本地运行
+## English
 
-从 M5 起，前端需要后端一起跑（前端已配 `/api` 代理）。开两个终端：
+> **neko-shrine is a gentle little web shrine made for people who love cats.**
+> I hope it can be a quiet corner where you leave your cat's name, send a soft
+> blessing, and feel — just for a moment — that they are remembered and treated
+> kindly, whether they're curled up beside you or somewhere you can no longer see.
 
-```bash
-# 终端 1 — 后端
-cd neko-shrine/server
-npm install
-npm run seed      # 可选：灌几条样例名牌
-npm run dev       # http://localhost:8787
+No account. No photos. No chatting. You only ever leave a *name*.
 
-# 终端 2 — 前端
-cd neko-shrine
-npm install
-npm run dev       # http://localhost:5173
-```
+### Run it locally
 
-然后打开前端地址（默认 http://localhost:5173）。
-> 后端没起也能打开：前端会退回本地样例名牌，但此时无法提交。
-
-### 在手机上测试
-
-`vite.config.ts` 已开启 `host: true`，`npm run dev` 会额外打印一个
-`http://192.168.x.x:5173` 的局域网地址。手机和电脑连同一个 Wi-Fi，
-用手机浏览器打开那个地址即可。
-
-## M1 验收点
-
-- 打开后看到淡蓝天空、草地、石板参道、几棵低多边形樱花树。
-- 粉色花瓣缓缓飘落。
-- 中间站着一个积木风小人（方块身体 + 圆柱头 + 简单四肢，原创造型）。
-- **点击地面** → 出现白色光环，小人走过去，手脚摆动。
-- **拖动屏幕** → 绕着小人旋转视角；滚轮/双指可缩放。
-- 系统开启「减少动效」后，花瓣静止、小人不摆手脚、无大镜头运动。
-
-## M2 验收点
-
-- 入口一侧有一座红顶手水舍：石水池、水面、横放的木勺、四柱。
-- 池边有 3 个积木 NPC 在原地轻轻摇晃（营造「有人在」，非真实排队）。
-- **长按水池约 3 秒** → 中央出现朱红进度环（标「净手」）；松手或拖动会取消。
-- 进度满 → 小人走到池边、面向水池，做舀水/洗手动作，水面泛起涟漪。
-- 净手完成 → 参道两侧石灯笼由近及远**依次点亮**，提示往里走。
-- 减少动效下：无涟漪/无洗手摆动（短暂停顿即完成），灯笼直接亮起。
-
-## M3 验收点
-
-- 参道最深处（z≈-30）立着一座朱红鸟居：两柱 + 貫 + 島木/笠木 + 额束 + 石基座。
-- 鸟居上挂着竖排文字的绘马名牌（猫名在上、下方小字「·主人昵称」）。
-- 「在身边」= 粉色木牌，「已离开」= 素白木牌，两种都能看到。
-- 布局符合规则：左柱自下而上 20 块、右柱自下而上 20 块、横梁自左向右 10 块。
-- 没挂满，剩下的空位在小人走近鸟居时**微微发亮并轻轻脉动**（减少动效下只是常亮）。
-- 位置全部由前端按 slot 规则算出（`slotLocalTransform`），不存坐标。
-
-> 从 M5 起名牌来自后端；后端未启动时退回 `src/fakeData.ts` 的本地样例。
-
-## M5 验收点（需要后端一起跑）
-
-- 把小人走到鸟居附近，点击一个**发亮的空位** → 弹出表单（猫咪名字 / 主人昵称 / 状态单选）。
-- 提交后：名牌**带轻微摆动**挂到对应 slot、**花瓣聚拢**、镜头**短暂拉近**。
-- 出现一句**祝福语**（随机，写给猫咪；选「已离开」会多一句「它的名字，会一直挂在这里。」）。
-- 显示 **6 位删除码**，提示自行保存（已写入 `localStorage` 的 `neko.myPlaques`）。
-- 点「**保存卡片**」下载一张 PNG 分享图（名牌 + 鸟居剪影 + 文案）。
-- 表单可**键盘操作**：Tab 在弹窗内循环、Esc 关闭、输入框 ≥16px 不触发 iOS 缩放。
-- 提交含 URL / 电话 / 屏蔽词的名字会被后端拒绝并在表单里显示原因。
-- 开启「减少动效」后：无花瓣聚拢、无镜头拉近、名牌不摆动。
-
-## 后端（server/）
-
-Node + Express + SQLite（better-sqlite3），schema 对齐需求里的 Postgres 表
-（`serial→autoincrement`、`uuid→app 生成`、`timestamptz→ISO 字符串`），保留了
-关键约束 `unique(torii_id, slot)`——它是并发下 slot 分配安全的根基。
+You need [Node.js](https://nodejs.org) 18 or newer. Open two terminals:
 
 ```bash
-cd neko-shrine/server
+# 1) backend
+cd server
 npm install
-npm run dev        # 启动在 http://localhost:8787（前端 vite 已配 /api 代理到这里）
-npm run seed       # 可选：往 neko.db 灌几条样例名牌
-npm test           # 跑 M4 验收测试（18 项，全绿）
+npm run dev        # runs on http://localhost:8787
+
+# 2) frontend (in another terminal)
+npm install
+npm run dev        # runs on http://localhost:5173
 ```
 
-环境变量：`PORT`（默认 8787）、`NEKO_DB`（默认 `neko.db`，可设 `:memory:`）、
-`NEKO_SALT`（生产务必设置，用于 IP/删除码加盐哈希）。
+Then open **http://localhost:5173** in your browser.
+Phone: the frontend also prints a `http://192.168.x.x:5173` address — open that
+on a phone connected to the same Wi-Fi.
 
-### API
+### How to play
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/torii/current` | 当前鸟居 + 已占用 slot 列表 |
-| GET | `/api/torii/:idx/plaques?offset=&limit=` | 某座鸟居的可见名牌（分页） |
-| POST | `/api/plaques` | 提交名牌，事务内原子分配 slot，返回一次性删除码 |
-| DELETE | `/api/plaques/:id` | body `{deleteCode}`，校验哈希后删除 |
-| POST | `/api/plaques/:id/report` | 举报，累计 3 次自动隐藏 |
-| POST | `/api/events` | 埋点上报（白名单事件名） |
+1. **Walk around.** Tap or click the ground to send the little figure there.
+   Drag to look around, scroll / pinch to zoom.
+2. **Purify your hands (净手).** Walk to the stone water basin and **press and
+   hold it for 3 seconds**. The lanterns light up and guide you down the path.
+3. **Hang a plaque for your cat.** Walk up to the torii gate. Tap a softly
+   **glowing empty slot**, then fill in the little form — your cat's name, its
+   coat, an optional nickname, and whether it's *by your side* or *passed on*.
+   The plaque swings into place, petals gather, and a blessing appears.
+   - You get a **6-digit delete code** — save it. It's the only way to remove
+     your plaque later.
+   - Tap **Save card** to download a little keepsake image.
+4. **Read other plaques.** Tap any hung plaque to zoom in. On someone else's
+   plaque, a **bell** appears — tap it to send a quiet, anonymous blessing
+   (once per cat per day). Coming back later, you'll see how many bells your own
+   cat received.
+5. **Find the shrine cat.** A cat naps somewhere in the grounds each day. Walk
+   close and it wakes up and comes to rub against you; tap it to say hello and
+   collect a **paw print**. Stuck? Use the **Find the cat** hint.
+6. **A finished gate.** When a torii's 50 spots are all filled, it's complete —
+   the plaques glow warm and a blessing appears on its tablet.
 
-### M4 验收点（`npm test` 全部覆盖并通过）
+Top-left: **language**. Bottom-right: **sound** (off by default). The app
+follows your system's *reduce motion* setting.
 
-- 第一座鸟居自动存在，分配从 slot 0 开始。
-- 含 URL / 电话 / 屏蔽词 / 超长 / 非法状态的提交被 400 拒绝。
-- 两个并发提交不会拿到同一个 slot。
-- 第 51 个名牌自动落到第 2 座鸟居 slot 0（鸟居自动扩展）。
-- 每 IP 每天第 4 次提交被 429 拒绝。
-- 错误删除码 403，正确删除码删除且释放 slot。
-- 同一名牌被举报 3 次自动隐藏，不再出现在列表里。
-- 埋点只接受白名单事件名。
+---
 
-## 技术栈
+## 中文
 
-前端 Vite + TypeScript + three.js（移动优先、低多边形、程序化生成为主，暂无大模型文件）；
-后端 Node + Express + SQLite。
+> **这是一个献给爱猫人士的治愈系小网页神社。**
+> 我希望它能成为一个安静的角落——在这里留下猫咪的名字，送上一份轻轻的祝福，
+> 让它被温柔地记得、被温柔地对待，无论它正蜷在你身边，还是在你再也看不见的地方。
+
+没有账号，不放照片，不能聊天。你留下的，只有一个**名字**。
+
+### 本地运行
+
+需要 [Node.js](https://nodejs.org) 18 或更新版本。开两个终端：
+
+```bash
+# 1) 后端
+cd server
+npm install
+npm run dev        # 运行在 http://localhost:8787
+
+# 2) 前端（另一个终端）
+npm install
+npm run dev        # 运行在 http://localhost:5173
+```
+
+然后在浏览器打开 **http://localhost:5173**。
+手机：前端还会打印一个 `http://192.168.x.x:5173` 地址，手机连同一个 Wi-Fi
+打开那个地址即可。
+
+### 怎么玩
+
+1. **走一走。** 点击地面，小人就会走过去；拖动旋转视角，滚轮 / 双指缩放。
+2. **净手。** 走到石水池前，**长按 3 秒**。路灯会依次亮起，引你走向参道。
+3. **给猫咪挂一块名牌。** 走到鸟居下，点一个**微微发亮的空位**，填写小表单——
+   猫咪名字、毛色、主人昵称（可留空）、以及它是「在身边」还是「已经离开」。
+   名牌会轻轻挂上，花瓣聚拢，出现一句祝福。
+   - 你会拿到一个 **6 位删除码**，请自行保存——以后只有用它才能删除这块名牌。
+   - 点「**保存卡片**」可以下载一张留念图。
+4. **看看别人的名牌。** 点任意一块名牌可以放大看。别人的名牌上会出现一个**铃铛**，
+   点它可以**匿名送上一份祝福**（每只猫每天一次）。下次回来，你能看到自己的猫
+   当天收到了几次铃声。
+5. **找找神社猫。** 每天都有一只猫在神社里某处打盹。走近它会醒来、跑过来蹭你；
+   点它打个招呼，收集一枚**肉球印**。找不到？用「**找找猫**」提示。
+6. **落成的鸟居。** 当一座鸟居的 50 个位置全部挂满，它就「落成」了——名牌亮起
+   暖光，扁额上浮现一句祝词。
+
+左上角切换**语言**，右下角开关**声音**（默认关闭）。应用会跟随系统的
+「**减少动效**」设置。
+
+---
+
+## 日本語
+
+> **猫を愛する人のための、やさしい小さなウェブの神社です。**
+> 猫の名前をそっと残し、やわらかな祈りを届け、その子が優しく覚えられ、
+> 優しく扱われている——そばで丸くなっていても、もう見えない場所にいても。
+> そんな静かな居場所になればと願っています。
+
+アカウントなし、写真なし、チャットなし。残すのは「**名前**」だけ。
+
+### ローカルで動かす
+
+[Node.js](https://nodejs.org) 18 以上が必要です。ターミナルを2つ開きます：
+
+```bash
+# 1) バックエンド
+cd server
+npm install
+npm run dev        # http://localhost:8787 で起動
+
+# 2) フロントエンド（別のターミナル）
+npm install
+npm run dev        # http://localhost:5173 で起動
+```
+
+ブラウザで **http://localhost:5173** を開きます。
+スマホ：フロントエンドは `http://192.168.x.x:5173` のアドレスも表示します。
+同じ Wi-Fi につないだスマホでそのアドレスを開いてください。
+
+### 遊び方
+
+1. **歩く。** 地面をタップ／クリックすると、小さな人形がそこへ歩きます。
+   ドラッグで視点回転、スクロール／ピンチでズーム。
+2. **お清め（净手）。** 石の水盤まで歩き、**3秒長押し**します。灯籠が順に灯り、
+   参道へと導いてくれます。
+3. **猫の名札を掛ける。** 鳥居まで進み、**ほんのり光る空きマス**をタップして、
+   小さなフォームを記入します——猫の名前、毛色、飼い主のニックネーム（任意）、
+   そして「そばにいる」か「もういない」か。名札がゆれて掛かり、花びらが舞い、
+   祈りの言葉が現れます。
+   - **6桁の削除コード**が表示されます。保存してください——あとで名札を消せるのは
+     このコードだけです。
+   - 「**カードを保存**」で記念の画像をダウンロードできます。
+4. **ほかの名札を見る。** 掛かっている名札をタップするとズームできます。
+   他の人の名札には**鈴**が出ます。タップすると、静かに匿名の祈りを届けられます
+   （猫ごとに1日1回）。また来たとき、自分の猫が今日いくつ鈴を受け取ったか分かります。
+5. **神社の猫を探す。** 毎日、境内のどこかで猫が昼寝しています。近づくと起きて
+   すり寄ってきます。タップして挨拶すると**肉球スタンプ**が集まります。
+   見つからない時は「**猫を探す**」ヒントを。
+6. **落成した鳥居。** 鳥居の50のマスがすべて埋まると「落成」です——名札が暖かく
+   灯り、扁額に祝いの言葉が浮かびます。
+
+左上で**言語**、右下で**音**（初期設定はオフ）を切り替えられます。
+システムの「**視差効果を減らす／アニメーション軽減**」設定にも対応しています。
+
+---
+
+🤖 Built with [Claude Code](https://claude.com/claude-code)
