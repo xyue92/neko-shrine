@@ -1,3 +1,7 @@
 node_modules
 .wrangler
 .dev.vars
+# Local-only Cloudflare credentials — never commit these
+.cloudflare.env
+.env
+.env.*
